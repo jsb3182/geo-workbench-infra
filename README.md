@@ -7,8 +7,18 @@
 1. [Supabase 서울 리전](https://supabase.com/docs/guides/platform/regions)에서 ap-northeast-2를 선택하고 백엔드의 src/main/resources/postgis.sql을 적용한다. 테이블의 공개 REST 접근을 차단하고 서버 전용 DB 계정을 쓴다. DB_URL, DB_USER, DB_PASSWORD, WEB_ORIGIN, VWORLD_KEY는 서버에서만 설정한다.
 2. backend의 Dockerfile로 빌드하고 SPRING_PROFILES_ACTIVE=web으로 실행한다. 실제 서비스는 국내에서 API와 추론, 프록시, 로그 저장이 모두 처리되는지 먼저 확인한다. 해외 환경에서는 가상 데이터만 사용하고 실제 키나 DB를 연결하지 않는다. Render 배포 훅은 BACKEND_DEPLOY_HOOK에 등록할 수 있다.
 3. [Cloudflare Pages](https://developers.cloudflare.com/pages/get-started/direct-upload/)에 geo-workbench 프로젝트를 준비하고 이 저장소의 GitHub production 환경에 CLOUDFLARE_API_TOKEN과 CLOUDFLARE_ACCOUNT_ID를 비밀값으로 저장한다. 저장소 변수 ENABLE_DEPLOY=true로 게시를 활성화한다. API_COUNTRY=KR 및 API_URL(국내 HTTPS 주소 끝에 /api 포함)을 함께 지정한 경우에만 실서비스를 빌드한다. 누락 시 공개 예제만 빌드한다. deploy-web.yml은 수동, repository_dispatch, 설정 변경 시 실행한다.
-4. keepalive-supabase.yml은 API_COUNTRY와 API_URL이 설정된 경우에만 3일 간격으로 /health 응답에서 database를 확인한다. 공급자의 정책에 따른 중지는 별도다.
+4. [keepalive-supabase.yml](.github/workflows/keepalive-supabase.yml)은 3일 간격으로 국내 API의 /health 또는 서울 상태 함수의 응답에서 database를 확인한다. 공급자의 정책에 따른 중지는 별도다.
 5. 이 저장소에 v숫자.숫자.숫자 태그를 푸시하면 release-exe.yml이 모듈의 main을 체크아웃하고 Windows 설치 파일을 이 저장소의 Releases에 게시한다. 최초 설치판은 [desktop 릴리스](https://github.com/jsb3182/geo-workbench-desktop/releases)에 있다.
+
+## 서울 PostGIS 점검
+
+서울 프로젝트에 PostGIS를 설치한 후 [api 함수](supabase/functions/api/index.ts)를 Supabase의 [Edge Functions 편집기](https://supabase.com/docs/guides/functions/quickstart-dashboard)에 배포한다. 이 함수에만 JWT 인증을 해제한다. 테이블 Data API는 꺼 둔다. 프로젝트의 기본 SUPABASE_DB_URL을 사용하고 TLS 서버 인증서를 검증한다. 별도 인증 기관을 사용하는 환경에 한해 DB_ROOT_CERT에 신뢰할 루트 인증서를 지정한다.
+
+- GitHub 저장소 변수 SEOUL_HEALTH_PROJECT에는 서울 프로젝트 참조 ID만 지정한다. [GitHub Actions](https://github.com/jsb3182/geo-workbench-infra/actions/workflows/keepalive-supabase.yml)에서 수동 실행으로 확인한다. UTC 기준 날짜 차이를 계산해 3일마다 조회하며, 수동 실행은 즉시 조회한다.
+- GET /functions/v1/api/health는 [서울 호출 헤더](https://supabase.com/docs/guides/functions/regional-invocation) `x-region: ap-northeast-2`가 지정된 요청으로 확인한다. SQL은 SELECT 1과 PostGIS 설치 여부, geo_features 존재만 검사한다. 행 데이터나 DB 접속 정보를 응답에 포함하지 않는다. 실제 실행 위치가 서울 밖이면 DB에 접속하지 않는다.
+- 경로가 다르면 404, GET 외에는 405, 쿼리가 있으면 400, 리전이나 DB 점검에 실패하면 503을 반환한다. 이 함수는 사용자 좌표나 주소를 처리하지 않는다. 웹의 VITE_API_URL 또는 API_URL에 상태 함수의 주소를 지정하지 않는다.
+- 국내 Java 서비스의 API_COUNTRY=KR 및 API_URL이 설정되면 해당 서비스의 /api/health를 우선한다. 이 상태 점검은 웹 게시와 별개다.
+- Deno 2에서 `deno test --quiet --no-lock --allow-env=DENO_DEPLOYMENT_ID supabase/functions/api/health_test.ts`로 경로, 실행 리전, 오류 처리를 검사한다.
 
 ## 로컬 운영
 

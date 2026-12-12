@@ -6,13 +6,22 @@ on:
 permissions: {}
 jobs:
   health:
-    if: vars.API_COUNTRY == 'KR' && vars.API_URL != ''
+    if: (vars.API_COUNTRY == 'KR' && vars.API_URL != '') || vars.SEOUL_HEALTH_PROJECT != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 4
     steps:
       - name: 3일 간격으로 DB 상태 확인
         env:
           API: ${{ vars.API_URL }}
+          COUNTRY: ${{ vars.API_COUNTRY }}
+          PROJECT: ${{ vars.SEOUL_HEALTH_PROJECT }}
         run: |
+          set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == schedule && $(( $(date +%s) / 86400 % 3 )) != 0 ]]; then exit 0; fi
-          [[ "$API" == https://*/api ]]
-          curl -fsS --max-time 35 --retry 2 "$API/health" | jq -e '.database == true'
+          if [[ "$COUNTRY" == KR && -n "$API" ]]; then
+            [[ "$API" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/api$ ]]
+          else
+            [[ "$PROJECT" =~ ^[a-z]{20}$ ]]
+            API="https://$PROJECT.supabase.co/functions/v1/api"
+          fi
+          curl -fsS --max-time 35 --retry 2 -H 'x-region: ap-northeast-2' "$API/health" | jq -e '.database == true'
