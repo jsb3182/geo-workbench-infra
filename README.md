@@ -2,7 +2,7 @@
 
 ## 배포 경계
 
-[공개 데모](https://geo-workbench-33r.pages.dev/)와 [GitHub Pages 예비 주소](https://jsb3182.github.io/geo-workbench-web/)는 브라우저에서 합성 필지를 처리한다. 브이월드와 연속지적도 원본 좌표를 해외 서버, 해외 GPU, 해외 프록시로 전송하지 않는다. [Render 리전](https://render.com/docs/regions)이나 Koyeb에서 국내 처리가 확인되지 않으면 실제 데이터 기능에 연결하지 않는다. [Render 무료 플랜](https://render.com/docs/free)은 15분 동안 요청이 없으면 중지될 수 있다. 무료 플랜에서 상시 가동을 보장하지 않는다.
+[공개 데모](https://geo-workbench-33r.pages.dev/)와 [GitHub Pages 예비 주소](https://jsb3182.github.io/geo-workbench-web/)는 예제 필지를 브라우저에서 처리한다. 운영 주소는 브이월드 2D·3D 지도를 지원한다. 브이월드와 연속지적도 원본 좌표를 해외 서버, 해외 GPU, 해외 프록시로 전송하지 않는다. [Render 리전](https://render.com/docs/regions)이나 Koyeb에서 국내 처리가 확인되지 않으면 실제 데이터 기능에 연결하지 않는다. [Render 무료 플랜](https://render.com/docs/free)은 15분 동안 요청이 없으면 중지될 수 있다. 무료 플랜에서 상시 가동을 보장하지 않는다.
 
 1. [Supabase 서울 리전](https://supabase.com/docs/guides/platform/regions)에서 ap-northeast-2를 선택하고 백엔드의 src/main/resources/postgis.sql을 적용한다. 테이블의 공개 REST 접근을 차단하고 서버 전용 DB 계정을 쓴다. DB_URL, DB_USER, DB_PASSWORD, WEB_ORIGIN, VWORLD_KEY는 서버에서만 설정한다.
 2. backend의 Dockerfile로 빌드하고 SPRING_PROFILES_ACTIVE=web으로 실행한다. 실제 서비스는 국내에서 API와 추론, 프록시, 로그 저장이 모두 처리되는지 먼저 확인한다. 해외 환경에서는 가상 데이터만 사용하고 실제 키나 DB를 연결하지 않는다. Render 배포 훅은 BACKEND_DEPLOY_HOOK에 등록할 수 있다.
@@ -13,9 +13,17 @@
 ## Cloudflare Pages 게시 절차
 
 - 프로젝트 이름은 geo-workbench이며 기본 주소는 [geo-workbench-33r.pages.dev](https://geo-workbench-33r.pages.dev/)다. 직접 업로드 방식으로 생성했다. 인증이 필요한 자동 배포는 [Cloudflare 공식 안내](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/)에 따라 해당 계정의 Cloudflare Pages 편집만 허용한다.
-- production 환경에서 main 브랜치만 배포하도록 설정한다. 게시 권한을 사용하는 작업은 별도로 실행한다. 빌드와 공개판 Chrome 테스트는 환경 비밀값 없이 실행한다. 산출물에 서버 코드를 허용하지 않는다.
+- production 환경에서 main 브랜치만 배포하도록 설정한다. 게시 권한을 사용하는 작업은 별도로 실행한다. 빌드와 공개판 Chrome 테스트는 환경 비밀값 없이 실행한다. 웹 빌드 산출물에 서버 코드를 허용하지 않는다. 인프라 저장소의 functions/map-config.js만 별도로 게시한다.
 - [웹과 API 배포](https://github.com/jsb3182/geo-workbench-infra/actions/workflows/deploy-web.yml)에서 수동으로 실행하면 웹의 최신 main을 다시 게시한다. 완료 후 운영 도메인의 revision.txt와 웹 커밋을 대조한다. 게시를 중지하려면 ENABLE_DEPLOY를 false로 변경한다.
-- 점검과 게시를 분리한다. 서울 상태 조회용 프로젝트 ID만 설정한 경우에는 공개 데모로 빌드한다. 국내 API 설정을 변경하면 워크플로를 수동 실행한다.
+- 점검과 게시를 분리한다. 서울 상태 조회용 프로젝트 ID만 설정한 경우에는 별도 업무 API를 사용하지 않는다. 국내 API 설정을 변경하면 워크플로를 수동 실행한다.
+
+## 브이월드 공개 지도
+
+Cloudflare Pages 프로젝트의 Settings → Variables and secrets → Production에 [암호화된 Secret](https://developers.cloudflare.com/pages/functions/bindings/)으로 VWORLD_MAP_KEY를 지정하고 재배포한다. GitHub Secrets나 빌드 환경에 브이월드 키를 넣지 않는다.
+
+- [지도 설정 함수](functions/map-config.js)는 운영 호스트의 같은 출처에서 호출하는 GET /map-config만 처리한다. 응답을 캐시하지 않는다. 키는 방문자의 브라우저에서 보인다. 호출 제한과 도메인 등록은 브이월드에서 관리하고 만료 또는 유출 시 교체한다.
+- 타일, 건물, 단건 주소와 클릭 지점은 브이월드와 직접 통신한다. 함수에서 지도 데이터를 중계하지 않는다. 프리뷰와 GitHub Pages에는 공용 키를 제공하지 않는다.
+- Node 24에서 `node --test tests/map-config.test.mjs`로 운영 도메인과 거부 조건을 검증한다.
 
 ## 서울 PostGIS 점검
 
