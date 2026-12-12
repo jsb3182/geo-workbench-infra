@@ -1,12 +1,16 @@
 # geo-workbench 운영 가이드
 
+## 공개판 점검
+
+게시 후 GitHub Actions에서 외부 사용자의 관점으로 대표 URL의 HTML과 robots.txt, sitemap.xml을 읽는다. 검색엔진의 실제 색인 여부는 별도다. Docker Compose는 host-gateway로 지정한 PC의 Ollama 기본 주소에만 HTTP 연결을 명시적으로 허용한다. 이 예외는 일반 웹 프로필에서 기본적으로 꺼져 있다.
+
 ## 배포 경계
 
-[공개 데모](https://geo-workbench-33r.pages.dev/)와 [GitHub Pages 예비 주소](https://jsb3182.github.io/geo-workbench-web/)는 예제 필지를 브라우저에서 처리한다. 운영 주소는 브이월드 2D·3D 지도를 지원한다. 브이월드와 연속지적도 원본 좌표를 해외 서버, 해외 GPU, 해외 프록시로 전송하지 않는다. [Render 리전](https://render.com/docs/regions)이나 Koyeb에서 국내 처리가 확인되지 않으면 실제 데이터 기능에 연결하지 않는다. [Render 무료 플랜](https://render.com/docs/free)은 15분 동안 요청이 없으면 중지될 수 있다. 무료 플랜에서 상시 가동을 보장하지 않는다.
+[공개 데모](https://geo-workbench-33r.pages.dev/)와 [GitHub Pages 예비 주소](https://jsb3182.github.io/geo-workbench-web/)는 예제 필지를 브라우저에서 처리한다. 운영 주소의 브이월드 2D·3D 지도와 단건 주소·장소명·필지·레이어 검색은 방문자 브라우저가 브이월드로 직접 요청한다. 브이월드와 연속지적도 원본 좌표를 해외 서버, 해외 GPU, 해외 프록시로 전송하지 않는다. [Render 리전](https://render.com/docs/regions)이나 Koyeb에서 국내 처리가 확인되지 않으면 실제 데이터 기능에 연결하지 않는다. [Render 무료 플랜](https://render.com/docs/free)은 15분 동안 요청이 없으면 중지될 수 있다. 무료 플랜에서 상시 가동을 보장하지 않는다.
 
 1. [Supabase 서울 리전](https://supabase.com/docs/guides/platform/regions)에서 ap-northeast-2를 선택하고 백엔드의 src/main/resources/postgis.sql을 적용한다. 테이블의 공개 REST 접근을 차단하고 서버 전용 DB 계정을 쓴다. DB_URL, DB_USER, DB_PASSWORD, WEB_ORIGIN, VWORLD_KEY는 서버에서만 설정한다.
 2. backend의 Dockerfile로 빌드하고 SPRING_PROFILES_ACTIVE=web으로 실행한다. 실제 서비스는 국내에서 API와 추론, 프록시, 로그 저장이 모두 처리되는지 먼저 확인한다. 해외 환경에서는 가상 데이터만 사용하고 실제 키나 DB를 연결하지 않는다. Render 배포 훅은 BACKEND_DEPLOY_HOOK에 등록할 수 있다.
-3. [Cloudflare Pages](https://developers.cloudflare.com/pages/get-started/direct-upload/)에 geo-workbench 프로젝트를 준비하고 이 저장소의 GitHub production 환경에 CLOUDFLARE_API_TOKEN과 CLOUDFLARE_ACCOUNT_ID를 비밀값으로 저장한다. 저장소 변수 ENABLE_DEPLOY=true로 게시를 활성화한다. API_COUNTRY=KR 및 API_URL(국내 HTTPS 주소 끝에 /api 포함)을 함께 지정한 경우에만 실서비스를 빌드한다. 누락 시 공개 예제만 빌드한다. deploy-web.yml은 수동, repository_dispatch, 설정 변경 시 실행한다. 게시 활성화 시 한국 시간 오전 6시 37분에 웹 main의 변경 여부도 확인하며 같은 버전은 건너뛴다.
+3. [Cloudflare Pages](https://developers.cloudflare.com/pages/get-started/direct-upload/)에 geo-workbench 프로젝트를 준비하고 이 저장소의 GitHub production 환경에 CLOUDFLARE_API_TOKEN과 CLOUDFLARE_ACCOUNT_ID를 비밀값으로 저장한다. 저장소 변수 ENABLE_DEPLOY=true로 게시를 활성화한다. API_COUNTRY=KR 및 API_URL(국내 HTTPS 주소 끝에 /api 포함)을 함께 지정한 경우에만 실서비스를 빌드한다. 설정이 없으면 정적 공개판을 빌드한다. 이때 실제 주소 파일 일괄 처리는 비활성화된다. deploy-web.yml은 수동, repository_dispatch, 설정 변경 시 실행한다. 게시 활성화 시 한국 시간 오전 6시 37분에 웹 main의 변경 여부도 확인하며 같은 버전은 건너뛴다.
 4. [keepalive-supabase.yml](.github/workflows/keepalive-supabase.yml)은 3일 간격으로 국내 API의 /health 또는 서울 상태 함수의 응답에서 database를 확인한다. 공급자의 정책에 따른 중지는 별도다.
 5. 이 저장소에 v숫자.숫자.숫자 태그를 푸시하면 release-exe.yml이 모듈의 main을 체크아웃하고 Windows 설치 파일을 이 저장소의 Releases에 게시한다. 최초 설치판은 [desktop 릴리스](https://github.com/jsb3182/geo-workbench-desktop/releases)에 있다.
 

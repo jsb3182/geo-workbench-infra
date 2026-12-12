@@ -10,6 +10,7 @@ services:
       VWORLD_KEY: ${VWORLD_KEY:-}
       GEOCODER_KR_URL: ${GEOCODER_KR_URL:-http://host.docker.internal:4002}
       LLM_URL: ${LLM_URL:-http://host.docker.internal:11434/v1}
+      LLM_ALLOW_DOCKER_HOST: "true"
       LLM_REGION: KR
       LLM_MODEL: ${LLM_MODEL:-qwen3:8b}
       WEB_ORIGIN: ${WEB_ORIGIN:-}

@@ -117,3 +117,15 @@ jobs:
             sleep 5
           done
           exit 1
+      - name: 외부에서 공개 화면과 검색용 문서 확인
+        run: |
+          set -euo pipefail
+          base=https://geo-workbench-33r.pages.dev
+          for path in index.html robots.txt sitemap.xml; do
+            curl --fail --silent --show-error --retry 3 --max-time 15 "$base/${path/index.html/}" -o "$RUNNER_TEMP/$path"
+          done
+          cd "$RUNNER_TEMP"
+          grep -Fq 'rel="canonical" href="https://geo-workbench-33r.pages.dev/"' index.html
+          grep -Fq '스냅 검수' index.html
+          grep -Fq "Sitemap: $base/sitemap.xml" robots.txt
+          grep -Fq "<loc>$base/</loc>" sitemap.xml
