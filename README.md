@@ -4,6 +4,14 @@
 
 게시 후 GitHub Actions에서 외부 사용자의 관점으로 대표 URL의 HTML과 robots.txt, sitemap.xml을 읽는다. 검색엔진의 실제 색인 여부는 별도다. Docker Compose는 host-gateway로 지정한 PC의 Ollama 기본 주소에만 HTTP 연결을 명시적으로 허용한다. 이 예외는 일반 웹 프로필에서 기본적으로 꺼져 있다.
 
+## 검색엔진 소유 확인
+
+운영 배포는 GitHub의 production 환경 변수에서 검색엔진이 제공한 공개 HTML 파일의 본문을 읽는다. GOOGLE_SITE_HTML과 NAVER_SITE_HTML에 각각 원본 한 줄을 저장한다. INDEXNOW_KEY는 이 도메인에서만 쓰는 공개 확인 파일의 값이다. 지도 키나 계정 토큰을 이 세 변수에 넣지 않는다.
+
+scripts/search-files.mjs가 파일명을 검사하고 정적 배포 루트에 원본을 쓴다. Cloudflare Pages에서 확장자 있는 주소를 다시 요청하지 않아도 되도록 같은 파일에 연결한다. 배포 후 운영 사이트의 응답과 원본을 비교한다. 소유 확인이 끝난 뒤에도 파일을 유지한다.
+
+[사이트맵](https://geo-workbench-33r.pages.dev/sitemap.xml)은 작업실과 사용법만 포함한다. 주소·좌표·파일명·인증 경로는 수집 요청에서 제외한다. 새 문서나 변경한 문서만 [네이버 IndexNow](https://searchadvisor.naver.com/guide/indexnow-request)에 알린다. 요청 접수와 검색 결과 노출은 별도로 확인한다.
+
 ## 배포 경계
 
 [공개 데모](https://geo-workbench-33r.pages.dev/)와 [GitHub Pages 예비 주소](https://jsb3182.github.io/geo-workbench-web/)는 예제 필지를 브라우저에서 처리한다. 운영 주소의 브이월드 2D·3D 지도와 단건 주소·장소명·필지·레이어 검색은 방문자 브라우저가 브이월드로 직접 요청한다. 브이월드와 연속지적도 원본 좌표를 해외 서버, 해외 GPU, 해외 프록시로 전송하지 않는다. [Render 리전](https://render.com/docs/regions)이나 Koyeb에서 국내 처리가 확인되지 않으면 실제 데이터 기능에 연결하지 않는다. [Render 무료 플랜](https://render.com/docs/free)은 15분 동안 요청이 없으면 중지될 수 있다. 무료 플랜에서 상시 가동을 보장하지 않는다.
