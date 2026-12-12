@@ -41,9 +41,19 @@ Cloudflare Pages 프로젝트의 Settings → Variables and secrets → Producti
 
 ## 로컬 운영
 
-허브 아래 백엔드가 있는 상태에서 `docker compose up -d --build`를 실행한다. 임시 SQLite는 컨테이너 재생성 시 사라지므로 운영용은 PostgreSQL 변수를 지정한다. http://127.0.0.1:3001 에서 Uptime Kuma 관리자 계정을 설정하고 HTTP 모니터에 http://backend:8080/api/health 를 추가한다. 이 호출은 DB SELECT 1을 포함한다. 로컬 Ollama와 geocoder-kr은 호스트에서만 관리한다. Docker에서 접근할 수 있는 사설 URL로 LLM_URL과 GEOCODER_KR_URL을 맞춘다.
+[정적 문서 내장 설정](https://docs.docker.com/reference/compose-file/configs/)을 지원하는 Docker Compose 2.23.1 이상을 사용한다. 허브 아래 백엔드가 있는 상태에서 `docker compose up -d --build`를 실행한다. 기본 구성은 업무 API와 Uptime Kuma만 실행한다. 임시 SQLite는 컨테이너 재생성 시 사라지므로 운영용은 PostgreSQL 변수를 지정한다. http://127.0.0.1:3001 에서 Uptime Kuma 관리자 계정을 설정하고 HTTP 모니터에 `http://backend:8080/api/health`를 추가한다. 이 호출은 DB SELECT 1을 포함한다.
 
-선택 사항인 Cloudflare Tunnel은 합성 전용 환경에서만 사용한다. Cloudflare Access로 허용 사용자를 제한하고 터널 호스트 이름을 http://backend:8080 에 매핑한다. TUNNEL_TOKEN을 프로세스 환경에 지정한 후 `docker compose --profile tunnel up -d`로 시작한다. 관리 포트, DB, 모델 API를 직접 노출하지 않는다. `docker compose --profile tunnel down`으로 종료한다.
+업무 API와 모니터는 기본 네트워크에만 연결한다. 두 서비스의 호스트 포트는 각각 `127.0.0.1:18080`과 `127.0.0.1:3001`이다. 로컬 Ollama와 geocoder-kr은 호스트에서만 관리한다. 업무 API의 호스트 게이트웨이 주소는 각각 `http://host.docker.internal:11434/v1`과 `http://host.docker.internal:4002`다.
+
+### 합성 예제 전용 터널
+
+`tunnel` 프로필은 기본적으로 꺼져 있다. `tunnel-demo`는 내부 네트워크 `demo-only`에서 수림동 가상 필지 3개의 정적 문서만 제공한다. 호스트 포트, 업무 파일, 인증 정보, DB, 지오코더, 모델, 외부 지도 연결이 없다. `cloudflared`만 이 내부망과 별도 외부 연결망 `tunnel-egress`를 함께 사용한다.
+
+1. [Cloudflare의 공개 호스트 경로](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/)는 별도의 합성 예제용 터널에서 `http://tunnel-demo:8080` 하나로 설정한다. Cloudflare Access로 사용자 범위를 먼저 제한한다. 원격 관리 경로는 Compose가 바꾸지 않는다. 이전 업무 API 연결은 제거하고 사설망, 호스트 주소, 관리 도구로 향하는 경로를 추가하지 않는다.
+2. 전용 터널의 `TUNNEL_TOKEN`을 실행 환경에만 제공하고 `docker compose --profile tunnel up -d cloudflared`로 시작한다. 의존하는 합성 예제만 함께 시작한다. 토큰과 환경 설정은 저장소에 올리지 않는다.
+3. 운영 중인 업무 API와 모니터를 유지하려면 `docker compose --profile tunnel stop cloudflared tunnel-demo`로 두 서비스만 중지한다.
+
+컨테이너를 시작하지 않고 구성을 검사하려면 `docker compose --profile tunnel config --quiet`를 실행한다. `node --test tests/map-config.test.mjs tests/tunnel.test.mjs`는 모의 설정으로 지도 키 전달 조건, 기본 서비스, 터널망 분리와 정적 문서 범위를 확인한다.
 
 ## 적재와 알림
 

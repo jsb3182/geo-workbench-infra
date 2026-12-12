@@ -46,13 +46,13 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: 등록 주소와 지도 설정의 접근 범위 검사
         if: steps.web.outputs.revision != ''
-        run: node --test --test-reporter=dot tests/map-config.test.mjs
+        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/tunnel.test.mjs
       - working-directory: web
         if: steps.web.outputs.revision != ''
         run: |
           npm ci --no-audit --no-fund
           npm run build -- --logLevel error
-          [[ -f dist/index.html && ! -e dist/_worker.js && ! -e dist/functions ]]
+          [[ -f dist/index.html && -f dist/_headers && ! -e dist/_worker.js && ! -e dist/functions ]]
           git rev-parse HEAD > dist/revision.txt
           echo '{"version":1,"include":["/map-config"],"exclude":[]}' > dist/_routes.json
           if [[ "$VITE_DEMO" == true ]]; then
@@ -127,5 +127,9 @@ jobs:
           cd "$RUNNER_TEMP"
           grep -Fq 'rel="canonical" href="https://geo-workbench-33r.pages.dev/"' index.html
           grep -Fq '스냅 검수' index.html
+          grep -Fq 'application/ld+json' index.html
+          curl -fsS --retry 3 --max-time 15 -D headers.txt "$base/" -o /dev/null
+          grep -Eiq "^content-security-policy:.*frame-ancestors 'self'" headers.txt
+          grep -Eiq '^x-content-type-options: *nosniff' headers.txt
           grep -Fq "Sitemap: $base/sitemap.xml" robots.txt
           grep -Fq "<loc>$base/</loc>" sitemap.xml
