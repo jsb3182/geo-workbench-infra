@@ -1,6 +1,8 @@
 name: 웹과 API 배포
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '37 21 * * *'
   repository_dispatch:
     types: [deploy-web]
   push:
@@ -13,7 +15,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.ENABLE_DEPLOY == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      revision: ${{ steps.web.outputs.revision }}
     steps:
       - uses: actions/checkout@v4
       - run: docker compose --profile tunnel config --quiet
@@ -21,32 +27,55 @@ jobs:
         with:
           repository: jsb3182/geo-workbench-web
           path: web
+          ref: main
           persist-credentials: false
+      - name: 웹 원본과 공개 버전 비교
+        id: web
+        run: |
+          sha=$(git -C web rev-parse HEAD)
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            previous=$(curl -fsS --max-time 15 https://geo-workbench-33r.pages.dev/revision.txt || true)
+            if [[ "$previous" == "$sha" ]]; then exit 0; fi
+          fi
+          echo "revision=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
+        if: steps.web.outputs.revision != ''
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
       - working-directory: web
+        if: steps.web.outputs.revision != ''
         run: |
           npm ci --no-audit --no-fund
           npm run build -- --logLevel error
+          [[ -f dist/index.html && ! -e dist/_worker.js && ! -e dist/functions ]]
+          git rev-parse HEAD > dist/revision.txt
+          if [[ "$VITE_DEMO" == true ]]; then
+            ./node_modules/.bin/vite preview --host 127.0.0.1 --port 5194 --strictPort &
+            server=$!
+            trap 'kill "$server" || true' EXIT
+            curl -fsS --retry 5 --retry-connrefused --retry-delay 1 http://127.0.0.1:5194/ -o /dev/null
+            TEST_DEMO=1 TEST_URL=http://127.0.0.1:5194/ npm test
+          fi
         env:
           VITE_DEMO: ${{ vars.API_COUNTRY == 'KR' && vars.API_URL != '' && 'no' || 'true' }}
           VITE_API_URL: ${{ vars.API_URL }}
           VITE_API_COUNTRY: ${{ vars.API_COUNTRY }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.web.outputs.revision != ''
         with:
           name: web
           path: web/dist
           retention-days: 3
   publish:
     needs: verify
-    if: vars.ENABLE_DEPLOY == 'true'
+    if: vars.ENABLE_DEPLOY == 'true' && needs.verify.outputs.revision != ''
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: web
           path: dist
@@ -56,17 +85,27 @@ jobs:
           API_COUNTRY: ${{ vars.API_COUNTRY }}
           API_URL: ${{ vars.API_URL }}
         run: |
-          if [ -n "$HOOK" ]; then
+          if [[ -n "$HOOK" && "$GITHUB_EVENT_NAME" != schedule ]]; then
             [[ "$HOOK" == https://* ]]
             curl -fsS --max-time 45 -X POST "$HOOK" -o /dev/null
           fi
-          if [ "$API_COUNTRY" = KR ]; then
+          if [[ "$API_COUNTRY" == KR && -n "$API_URL" ]]; then
             [[ "$API_URL" == https://*/api ]]
             curl -fsS --retry 5 --retry-all-errors --max-time 30 "$API_URL/health" | jq -e '.database == true'
           fi
       - name: Cloudflare Pages에 게시
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy dist --project-name geo-workbench --branch main
+      - name: 운영 도메인의 게시 버전 대조
+        env:
+          REVISION: ${{ needs.verify.outputs.revision }}
+        run: |
+          for attempt in {1..12}; do
+            live=$(curl -fsS --max-time 10 "https://geo-workbench-33r.pages.dev/revision.txt?run=$GITHUB_RUN_ID-$attempt" || true)
+            if [[ "$live" == "$REVISION" ]]; then exit 0; fi
+            sleep 5
+          done
+          exit 1
