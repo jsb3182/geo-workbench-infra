@@ -23,13 +23,61 @@ services:
     ports: ['127.0.0.1:3001:3001']
     volumes: ['uptime:/app/data']
     restart: unless-stopped
+  tunnel-demo:
+    profiles: [tunnel]
+    image: busybox:1.37
+    command: ['httpd', '-f', '-p', '8080', '-h', '/www']
+    networks: [demo-only]
+    user: '65534:65534'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    configs:
+      - source: demo-page
+        target: /www/index.html
+    restart: unless-stopped
   cloudflared:
     profiles: [tunnel]
     image: cloudflare/cloudflared:latest
     command: tunnel --no-autoupdate run
     environment:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
-    depends_on: [backend]
+    depends_on: [tunnel-demo]
+    networks: [demo-only, tunnel-egress]
     restart: unless-stopped
+networks:
+  # 업무용 서비스는 기본 네트워크에만 둔다. 커넥터만 외부로 연결한다.
+  demo-only:
+    internal: true
+  tunnel-egress: {}
 volumes:
   uptime:
+configs:
+  demo-page:
+    content: |
+      <!doctype html>
+      <html lang="ko">
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+      <title>수림동 합성 필지 | geo-workbench</title>
+      <style>
+        body{max-width:42rem;margin:4rem auto;padding:0 1rem;font:1rem/1.6 system-ui,sans-serif;color:#192534}
+        h1{font-size:1.6rem;margin:0 0 1rem}svg{display:block;width:100%;background:#f4f5f6}
+        text{font:600 20px monospace;text-anchor:middle;fill:#192534}
+        p{font-variant-numeric:tabular-nums}
+      </style>
+      <main>
+        <h1>수림동 합성 필지</h1>
+        <p>실제 주소나 지적 경계와 무관한 가상 필지 3개입니다.</p>
+        <svg viewBox="0 0 480 280" role="img" aria-label="가로 36m, 세로 58m인 수림동 4-1, 4-2, 4-3 가상 필지">
+          <g fill="#edf4ff" stroke="#0b50d0" stroke-width="2">
+            <rect x="24" y="24" width="144" height="232"/>
+            <rect x="168" y="24" width="144" height="232"/>
+            <rect x="312" y="24" width="144" height="232"/>
+          </g>
+          <text x="96" y="147">4-1</text><text x="240" y="147">4-2</text><text x="384" y="147">4-3</text>
+        </svg>
+        <p>필지당 2,088 m²로 전체 면적은 6,264 m²입니다.</p>
+      </main>
+      </html>
