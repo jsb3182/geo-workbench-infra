@@ -1,0 +1,53 @@
+# 빌드 결과, 개발 도구
+node_modules/
+dist/
+target/
+build/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.idea/
+.vscode/
+*.log
+
+# 로컬 설정과 인증 정보
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+.geo-workbench/
+
+# 공간 데이터와 로컬 DB
+*.gpkg
+*.shp
+*.dbf
+*.shx
+*.prj
+*.cpg
+*.geojson
+*.pmtiles
+*.db
+*.db-*
+*.sqlite*
+*.sst
+geocoder_db/
+
+# 학습 데이터, 캐시, 모델
+geo_ai_data/
+datasets/
+cache/
+outputs/
+checkpoints/
+checkpoint-*/
+*.jsonl
+*.parquet
+*.safetensors
+*.gguf
+*.pt
+*.pth
+*.ckpt
+*.bin
