@@ -1,0 +1,72 @@
+name: 웹과 API 배포
+on:
+  workflow_dispatch:
+  repository_dispatch:
+    types: [deploy-web]
+  push:
+    branches: [main]
+    paths: [.github/workflows/deploy-web.yml, compose.yaml]
+permissions:
+  contents: read
+concurrency:
+  group: production
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --profile tunnel config --quiet
+      - uses: actions/checkout@v4
+        with:
+          repository: jsb3182/geo-workbench-web
+          path: web
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build -- --logLevel error
+        env:
+          VITE_DEMO: ${{ vars.API_COUNTRY == 'KR' && vars.API_URL != '' && 'no' || 'true' }}
+          VITE_API_URL: ${{ vars.API_URL }}
+          VITE_API_COUNTRY: ${{ vars.API_COUNTRY }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: web/dist
+          retention-days: 3
+  publish:
+    needs: verify
+    if: vars.ENABLE_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: dist
+      - name: 국내 API 또는 합성 전용 서비스 재배포
+        env:
+          HOOK: ${{ secrets.BACKEND_DEPLOY_HOOK }}
+          API_COUNTRY: ${{ vars.API_COUNTRY }}
+          API_URL: ${{ vars.API_URL }}
+        run: |
+          if [ -n "$HOOK" ]; then
+            [[ "$HOOK" == https://* ]]
+            curl -fsS --max-time 45 -X POST "$HOOK" -o /dev/null
+          fi
+          if [ "$API_COUNTRY" = KR ]; then
+            [[ "$API_URL" == https://*/api ]]
+            curl -fsS --retry 5 --retry-all-errors --max-time 30 "$API_URL/health" | jq -e '.database == true'
+          fi
+      - name: Cloudflare Pages에 게시
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name geo-workbench --branch main

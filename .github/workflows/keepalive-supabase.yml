@@ -1,0 +1,18 @@
+name: 서울 공간 DB 연결 확인
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '24 2 * * *'
+permissions: {}
+jobs:
+  health:
+    if: vars.API_COUNTRY == 'KR' && vars.API_URL != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: 3일 간격으로 DB 상태 확인
+        env:
+          API: ${{ vars.API_URL }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == schedule && $(( $(date +%s) / 86400 % 3 )) != 0 ]]; then exit 0; fi
+          [[ "$API" == https://*/api ]]
+          curl -fsS --max-time 35 --retry 2 "$API/health" | jq -e '.database == true'

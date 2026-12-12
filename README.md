@@ -1,0 +1,24 @@
+# geo-workbench 운영 가이드
+
+## 배포 경계
+
+[공개 데모](https://jsb3182.github.io/geo-workbench-web/)는 브라우저에서 합성 필지를 처리한다. 브이월드와 연속지적도 원본 좌표를 해외 서버, 해외 GPU, 해외 프록시로 전송하지 않는다. [Render 리전](https://render.com/docs/regions)이나 Koyeb에서 국내 처리가 확인되지 않으면 실제 데이터 기능에 연결하지 않는다. [Render 무료 플랜](https://render.com/docs/free)은 15분 동안 요청이 없으면 중지될 수 있다. 무료 플랜에서 상시 가동을 보장하지 않는다.
+
+1. [Supabase 서울 리전](https://supabase.com/docs/guides/platform/regions)에서 ap-northeast-2를 선택하고 백엔드의 src/main/resources/postgis.sql을 적용한다. 테이블의 공개 REST 접근을 차단하고 서버 전용 DB 계정을 쓴다. DB_URL, DB_USER, DB_PASSWORD, WEB_ORIGIN, VWORLD_KEY는 서버에서만 설정한다.
+2. backend의 Dockerfile로 빌드하고 SPRING_PROFILES_ACTIVE=web으로 실행한다. 실제 서비스는 국내에서 API와 추론, 프록시, 로그 저장이 모두 처리되는지 먼저 확인한다. 해외 환경에서는 가상 데이터만 사용하고 실제 키나 DB를 연결하지 않는다. Render 배포 훅은 BACKEND_DEPLOY_HOOK에 등록할 수 있다.
+3. [Cloudflare Pages](https://developers.cloudflare.com/pages/get-started/direct-upload/)에 geo-workbench 프로젝트를 준비하고 이 저장소의 GitHub production 환경에 CLOUDFLARE_API_TOKEN과 CLOUDFLARE_ACCOUNT_ID를 비밀값으로 저장한다. 저장소 변수 ENABLE_DEPLOY=true로 게시를 활성화한다. API_COUNTRY=KR 및 API_URL(국내 HTTPS 주소 끝에 /api 포함)을 함께 지정한 경우에만 실서비스를 빌드한다. 누락 시 공개 예제만 빌드한다. deploy-web.yml은 수동, repository_dispatch, 설정 변경 시 실행한다.
+4. keepalive-supabase.yml은 API_COUNTRY와 API_URL이 설정된 경우에만 3일 간격으로 /health 응답에서 database를 확인한다. 공급자의 정책에 따른 중지는 별도다.
+5. 이 저장소에 v숫자.숫자.숫자 태그를 푸시하면 release-exe.yml이 모듈의 main을 체크아웃하고 Windows 설치 파일을 이 저장소의 Releases에 게시한다. 최초 설치판은 [desktop 릴리스](https://github.com/jsb3182/geo-workbench-desktop/releases)에 있다.
+
+## 로컬 운영
+
+허브 아래 백엔드가 있는 상태에서 `docker compose up -d --build`를 실행한다. 임시 SQLite는 컨테이너 재생성 시 사라지므로 운영용은 PostgreSQL 변수를 지정한다. http://127.0.0.1:3001 에서 Uptime Kuma 관리자 계정을 설정하고 HTTP 모니터에 http://backend:8080/api/health 를 추가한다. 이 호출은 DB SELECT 1을 포함한다. 로컬 Ollama와 geocoder-kr은 호스트에서만 관리한다. Docker에서 접근할 수 있는 사설 URL로 LLM_URL과 GEOCODER_KR_URL을 맞춘다.
+
+선택 사항인 Cloudflare Tunnel은 합성 전용 환경에서만 사용한다. Cloudflare Access로 허용 사용자를 제한하고 터널 호스트 이름을 http://backend:8080 에 매핑한다. TUNNEL_TOKEN을 프로세스 환경에 지정한 후 `docker compose --profile tunnel up -d`로 시작한다. 관리 포트, DB, 모델 API를 직접 노출하지 않는다. `docker compose --profile tunnel down`으로 종료한다.
+
+## 적재와 알림
+
+- PostgreSQL의 PGHOST, PGUSER, PGDATABASE, PGPORT, PGREGION=ap-northeast-2, 신뢰할 수 있는 PGSSLROOTCERT와 pgpass를 설정한다. 서울 리전임을 콘솔에서 대조한다. `./scripts/sync_gpkg.ps1 -File D:\gis\sample.gpkg -Layer result -WhatIf`로 대상을 확인한 뒤 실행한다. 기존 geo_features 테이블에 도형을 추가한다. 같은 자료를 반복 실행하면 중복된다. 원본을 바꾸지 않는다.
+- 공개가 허용된 합성 PMTiles만 `npx wrangler r2 object put 버킷명/demo.pmtiles --file ./demo.pmtiles --remote`로 게시한다. 허용 출처만 CORS에서 GET과 Range 요청을 허용한다. 제한 좌표 원본은 R2에 두지 않는다.
+- Sentry의 서버와 브라우저 프로젝트를 분리한다. SENTRY_DSN 및 VITE_SENTRY_DSN은 각 환경에 설정하고 새 오류 발생 시 담당자 알림을 연결한다. 주소, 요청 본문, 좌표, 인증키, 세션 재생을 수집하지 않는다.
+- Renovate 앱에 6개 저장소 권한을 부여하면 각 renovate.json 설정으로 PR을 검토할 수 있다.

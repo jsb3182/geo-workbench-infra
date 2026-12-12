@@ -1,0 +1,51 @@
+name: Windows 설치 파일 릴리스
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: jsb3182/geo-workbench-web
+          path: geo-workbench-web
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: jsb3182/geo-workbench-backend
+          path: geo-workbench-backend
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: jsb3182/geo-workbench-desktop
+          path: geo-workbench-desktop
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: 도구 검증과 패키징
+        shell: pwsh
+        working-directory: geo-workbench-desktop
+        run: |
+          if ($env:GITHUB_REF_NAME -notmatch '^v\d+\.\d+\.\d+$') { throw '버전 형식 확인 필요' }
+          Invoke-WebRequest https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip -OutFile wix.zip
+          if ((Get-FileHash wix.zip).Hash -ne '6AC824E1642D6F7277D0ED7EA09411A508F6116BA6FAE0AA5F2C7DAA2FF43D31') { throw 'WiX 무결성 확인 실패' }
+          Expand-Archive wix.zip build/tools/wix
+          ./scripts/build-exe.ps1 -Version $env:GITHUB_REF_NAME.Substring(1)
+      - name: 설치 파일과 해시 게시
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $dir = "geo-workbench-desktop/build/" + $env:GITHUB_REF_NAME.Substring(1)
+          $files = (Get-ChildItem -LiteralPath $dir -File -Filter '*.exe*').FullName
+          if ($files.Count -ne 2) { throw '설치 파일과 체크섬 확인 필요' }
+          gh release create $env:GITHUB_REF_NAME @files --repo $env:GITHUB_REPOSITORY --verify-tag --title "Windows $env:GITHUB_REF_NAME" --notes 'Java 포함 Windows x64 설치판입니다. 서명되지 않았으므로 SHA256을 대조하세요.'
