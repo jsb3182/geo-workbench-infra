@@ -231,7 +231,7 @@ jobs:
           grep -Eiq '^x-content-type-options: *nosniff' headers.txt
           grep -Fq "Sitemap: $base/sitemap.xml" robots.txt
           grep -Fq "<loc>$base/</loc>" sitemap.xml
-          for page in geocoding coordinates gis-data spatial-analysis chat about; do
+          for page in geocoding coordinates gis-data spatial-analysis chat about creator; do
             url="$base/guides/$page/"
             grep -Fq "<loc>$url</loc>" sitemap.xml
             curl -fsS --retry 3 --max-time 15 "$url" -o "$page.html"

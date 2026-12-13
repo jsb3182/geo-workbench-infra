@@ -18,6 +18,15 @@ export function checkHeaders(h){
   const permissions=h.get('permissions-policy')?.split(',').map(v=>v.trim())
   for(const feature of ['camera','microphone','geolocation','payment'])requireValue(permissions?.includes(feature+'=()'),feature)
 }
+export function checkGuide(policy,html){
+  const rules=(policy||'').toLowerCase().split(/[,;]/).map(s=>s.trim())
+  for(const rule of ["frame-ancestors 'self'","base-uri 'none'","object-src 'none'","form-action 'none'",
+    "script-src 'none'","frame-src 'none'","connect-src 'none'"]){
+    requireValue(rules.includes(rule),'제작자 소개 정책 '+rule)
+  }
+  requireValue(html.includes('rel="canonical" href="'+site+'guides/creator/"')&&html.includes('제작자 소개')&&
+    html.includes('href="https://github.com/jsb3182"')&&!/<script\b/i.test(html),'제작자 소개 문서')
+}
 async function checkSite(){
   const get=url=>fetch(url,{credentials:'omit',redirect:'manual',signal:AbortSignal.timeout(16000)})
   const redirect=await get(site.replace('https:','http:'))
@@ -29,6 +38,9 @@ async function checkSite(){
   requireValue(html.includes('스냅 검수')&&html.includes('favicon.svg'),'검수 화면과 아이콘 링크')
   const icon=await get(site+'favicon.svg')
   requireValue(icon.status===200&&icon.headers.get('content-type')?.startsWith('image/svg+xml'),'아이콘 응답')
-  console.log('비로그인 외부 접속, HTTPS 전환, 응답 헤더, 검수 화면과 아이콘 확인 완료')
+  const guide=await get(site+'guides/creator/')
+  requireValue(guide.status===200&&guide.headers.get('content-type')?.startsWith('text/html'),'제작자 소개 접속')
+  checkGuide(guide.headers.get('content-security-policy'),await guide.text())
+  console.log('비로그인 외부 접속, HTTPS 전환, 응답 헤더, 검수 화면, 아이콘과 제작자 소개 확인 완료')
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await checkSite()
