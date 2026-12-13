@@ -1,0 +1,33 @@
+name: 교통 수집망 연결 검증
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop]
+    paths: [.github/workflows/check-traffic.yml]
+permissions: {}
+jobs:
+  transport:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 3
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 공식 HTTPS 연결 점검 (인증 정보와 본문 제외)
+        shell: bash
+        run: |
+          node --use-system-ca --input-type=module <<'JS'
+          const base='https://openapi.its.go.kr:9443/'
+          try {
+            const r=await fetch(base+'eventInfo',{signal:AbortSignal.timeout(18000),redirect:'manual'})
+            console.log('ITS HTTP',r.status)
+            await r.body?.cancel()
+          } catch(error){
+            console.log('ITS 실패',error.name,error.cause?.code,error.cause?.errors?.map(e=>e.code))
+            process.exitCode=1
+          }
+          JS
