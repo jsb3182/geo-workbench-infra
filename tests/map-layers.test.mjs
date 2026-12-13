@@ -8,7 +8,7 @@ const call=(query,h=headers)=>onRequest({request:new Request(root+'map-layers?la
 const cache=new Map()
 globalThis.caches={default:{match:async id=>cache.get(id.url)?.clone(),put:async(id,value)=>cache.set(id.url,value)}}
 test('좌표, 임의 구간, 외부 요청, 비표준 권역 차단',async()=>{
-  for(const q of ['event&x=127','camera&tile=24','camera&tile=03','forecast&section=6601','forecast&section=0','evil']){
+  for(const q of ['event&x=127','camera&tile=221','safe&tile=-1','camera&tile=222','camera&tile=03','forecast&section=6601','forecast&section=0','evil']){
     assert.equal((await call(q)).status,404)
   }
   assert.equal((await call('event',{})).status,404)
@@ -35,7 +35,7 @@ test('공사와 통제 속성을 함께 제공하고 서버 키와 원본 필드
 test('카메라 두 유형과 공식 HTTPS 영상만 허용',async()=>{
   globalThis.fetch=async url=>Response.json({response:{data:[{coordx:127,coordy:37.5,cctvname:new URL(url).searchParams.get('type'),
     cctvurl:new URL(url).searchParams.get('type')==='ex'?'https://cctvsec.ktict.co.kr/video':'https://example.org/'}]}})
-  const r=await (await call('camera&tile=17')).json()
+  const r=await (await call('camera&tile=159')).json()
   assert.equal(r.items.length,2)
   assert.equal(r.items.filter(t=>t.url).length,1)
 })
@@ -49,5 +49,17 @@ test('예측은 본선과 우회를 구분하고 실패를 빈 통계로 바꾸�
   assert.equal(data.main,75)
   assert.equal(data.detour,40)
   globalThis.fetch=async()=>Response.json({header:{resultCode:10}})
-  assert.equal((await call('safe')).status,502)
+  assert.equal((await call('safe&tile=159')).status,502)
+})
+test('주의운전 권역은 지정된 고정 범위로만 변환',async()=>{
+  const calls=[]
+  globalThis.fetch=async url=>{
+    const p=new URL(url).searchParams
+    calls.push([p.get('minX'),p.get('maxX'),p.get('minY'),p.get('maxY')])
+    return Response.json({header:{resultCode:0},body:{items:[{startX:127,startY:37.5,routeName:'도로',outbrkType:'정체'}]}})
+  }
+  const r=await call('safe&tile=159')
+  assert.equal(r.status,200)
+  assert.deepEqual(calls,[['126.75','127.25','37.25','37.75']])
+  assert.equal((await r.json()).items.length,1)
 })

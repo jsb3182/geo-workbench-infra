@@ -120,6 +120,13 @@ jobs:
         with:
           name: web
           path: dist
+      - name: 교통예측 구간 메뉴 구성
+        env:
+          ITS_SECTION_LABELS: ${{ vars.ITS_SECTION_LABELS }}
+        run: |
+          if [[ -n "$ITS_SECTION_LABELS" ]]; then
+            printf '%s' "$ITS_SECTION_LABELS" | jq -ce 'map({id,name,start,"end":.end}) | select(length == 140 and all(.[]; (.id | type) == "number" and (.name | type) == "string" and (.start | type) == "string" and (.end | type) == "string"))' > dist/its-sections.json
+          fi
       - name: 운영 도메인 검색 소유 확인 파일 구성
         env:
           GOOGLE_SITE_HTML: ${{ vars.GOOGLE_SITE_HTML }}

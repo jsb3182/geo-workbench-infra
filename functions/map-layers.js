@@ -1,15 +1,15 @@
-// 브라우저의 실제 화면 범위와 작업 데이터는 받지 않는다. CCTV만 고정 권역으로 분할한다.
+// 브라우저의 실제 화면 범위와 작업 데이터는 받지 않는다. 주의운전과 CCTV는 고정 권역으로 분할한다.
 const root='https://geo-workbench-33r.pages.dev'
-const reject=status=>new Response(null,{status,headers:{'Cache-Control':'no-store'}})
+const reject=(status,cause='invalid')=>new Response(null,{status,headers:{'Cache-Control':'no-store','X-Traffic-Status':cause}})
 const domestic={minX:'124',maxX:'132',minY:'33',maxY:'39'}
 const clean=value=>String(value??'').trim().slice(0,240)
 const valid=(x,y)=>x>=124&&x<=132&&y>=33&&y<=39
 function plan(query){
-  if(query==='layer=event'||query==='layer=safe'||query==='layer=sections')return {layer:query.slice(6)}
-  const tile=query.match(/^layer=camera&tile=([0-9]|1[0-9]|2[0-3])$/)
-  if(tile){
-    const x=124+Number(tile[1])%4*2,y=33+Math.floor(Number(tile[1])/4)
-    return {layer:'camera',area:{minX:x,maxX:x+2,minY:y,maxY:y+1}}
+  if(query==='layer=event')return {layer:'event'}
+  const tile=query.match(/^layer=(safe|camera)&tile=(0|[1-9]\d{0,2})$/)
+  if(tile&&Number(tile[2])<221){
+    const x=123.75+Number(tile[2])%17*0.5,y=32.75+Math.floor(Number(tile[2])/17)*0.5
+    return {layer:tile[1],code:tile[2],area:{minX:Math.max(124,x),maxX:Math.min(132,x+0.5),minY:Math.max(33,y),maxY:Math.min(39,y+0.5)}}
   }
   const section=query.match(/^layer=forecast&section=([1-9]\d{0,3})$/)
   if(!section)return
@@ -19,7 +19,7 @@ function plan(query){
   return {layer:'forecast',params:{sectionId:section[1],fCastDate:next.slice(0,10).replaceAll('-',''),fCastHour:next.slice(11,13)}}
 }
 async function get(url){
-  const r=await fetch(url,{redirect:'manual',headers:{Accept:'application/json'},signal:AbortSignal.timeout(12000)})
+  const r=await fetch(url,{redirect:'manual',headers:{Accept:'application/json'},signal:AbortSignal.timeout(26000)})
   if(!r.ok)throw Error()
   return r
 }
@@ -51,7 +51,7 @@ function average(rows,kind){
   const values=rows.filter(r=>r.sectionType===kind&&clean(r.speed)&&+r.speed>=0&&+r.speed<=250).map(r=>Number(r.speed))
   return values.length?Math.round(values.reduce((a,b)=>a+b,0)/values.length*10)/10:null
 }
-async function load({layer,area,params},key){
+async function load({layer,code,area,params},key){
   async function read(api,options){
     const q=new URLSearchParams({apiKey:key,getType:'json',...options})
     const response=await get('https://openapi.its.go.kr:9443/'+api+'?'+q)
@@ -68,7 +68,7 @@ async function load({layer,area,params},key){
     return {date:params.fCastDate,hour:params.fCastHour,main:average(rows,'M'),detour:average(rows,'D')}
   }
   const rows=layer==='camera'?(await Promise.all(['ex','its'].map(type=>read('cctvInfo',{...area,type,cctvType:'5'})))).flat():
-    layer==='event'?await read('eventInfo',{...domestic,type:'all',eventType:'all'}):await read('posIncidentInfo',domestic)
+    layer==='event'?await read('eventInfo',{...domestic,type:'all',eventType:'all'}):await read('posIncidentInfo',area)
   const items=[],seen=new Set()
   for(const row of rows){
     const item=normalize(row,layer)
@@ -76,7 +76,7 @@ async function load({layer,area,params},key){
     const id=layer==='safe'&&row.occrrncId?String(row.occrrncId):JSON.stringify([item.kind,item.name,item.x,item.y,item.detail])
     if(seen.has(id))continue
     seen.add(id)
-    items.push({...item,id:layer+':'+items.length})
+    items.push({...item,id:layer+(code||'')+':'+items.length})
   }
   return {items}
 }
@@ -85,27 +85,18 @@ export async function onRequest({request,env}){
   if(!job||request.method!=='GET'||url.origin!==root||url.pathname!=='/map-layers'||
     request.headers.get('sec-fetch-site')!=='same-origin'||request.headers.get('referer')!==root+'/'||
     request.headers.get('x-map-client')!=='geo-workbench')return reject(404)
-  const cache=caches.default,id=new Request(url.href)
+  const cache=caches.default,id=new Request(url.href+'&v=2')
   const hit=await cache.match(id)
   if(hit)return hit
   const key=env.ITS_API_KEY?.trim()
   if(!key)return reject(503)
   try{
-    const catalog=job.layer==='sections'
-    const ttl=catalog?86400:job.layer==='forecast'?Math.min(1800,3600-Math.floor(Date.now()/1000)%3600):1800
+    const ttl=job.layer==='forecast'?Math.min(1800,3600-Math.floor(Date.now()/1000)%3600):1800
     const headers={'Cache-Control':'public, max-age='+ttl,'Cross-Origin-Resource-Policy':'same-origin','X-Content-Type-Options':'nosniff'}
-    let result
-    if(catalog){
-      const file=await get('https://www.its.go.kr/file/opendata/fcTraffic/section_id_info.xlsx')
-      const data=await file.arrayBuffer()
-      if(data.byteLength>1000000||new Uint8Array(data)[0]!==80)throw Error()
-      result=new Response(data,{headers:{...headers,'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}})
-    }else{
-      const body=JSON.stringify({at:Date.now(),...await load(job,key)})
-      if(body.includes(key))throw Error()
-      result=new Response(body,{headers:{...headers,'Content-Type':'application/json;charset=utf-8'}})
-    }
+    const body=JSON.stringify({at:Date.now(),...await load(job,key)})
+    if(body.includes(key))throw Error()
+    const result=new Response(body,{headers:{...headers,'Content-Type':'application/json;charset=utf-8'}})
     await cache.put(id,result.clone()).catch(()=>{})
     return result
-  }catch{return reject(502)}
+  }catch(error){return reject(502,error?.name==='TimeoutError'?'timeout':'upstream')}
 }
