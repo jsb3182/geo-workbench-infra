@@ -7,7 +7,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '37 21 * * *'
+    - cron: '37 2,8,14,20 * * *'
   repository_dispatch:
     types: [deploy-web]
   push:
@@ -38,10 +38,6 @@ jobs:
         id: web
         run: |
           sha=$(git -C web rev-parse HEAD)
-          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
-            previous=$(curl -fsS --max-time 15 https://geo-workbench-33r.pages.dev/revision.txt || true)
-            if [[ "$previous" == "$sha" ]]; then exit 0; fi
-          fi
           echo "revision=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         if: steps.web.outputs.revision != ''
@@ -51,7 +47,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: 등록 주소와 지도 설정의 접근 범위 검사
         if: steps.web.outputs.revision != ''
-        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/traffic.test.mjs tests/map-layers.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs
+        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/traffic.test.mjs tests/map-layers.test.mjs tests/traffic-db.test.mjs tests/snapshot.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs
       - working-directory: web
         if: steps.web.outputs.revision != ''
         run: |
@@ -59,7 +55,7 @@ jobs:
           npm run build -- --logLevel error
           [[ -f dist/index.html && -f dist/_headers && ! -e dist/_worker.js && ! -e dist/functions ]]
           git rev-parse HEAD > dist/revision.txt
-          echo '{"version":1,"include":["/map-config","/traffic","/map-layers"],"exclude":[]}' > dist/_routes.json
+          echo '{"version":1,"include":["/map-config","/traffic","/map-layers","/traffic-data/*"],"exclude":[]}' > dist/_routes.json
           if [[ "$VITE_DEMO" == true ]]; then
             ./node_modules/.bin/vite preview --host 127.0.0.1 --port 5194 --strictPort &
             server=$!
@@ -106,7 +102,7 @@ jobs:
   publish:
     needs: verify
     if: vars.ENABLE_DEPLOY == 'true' && needs.verify.outputs.revision != ''
-    timeout-minutes: 10
+    timeout-minutes: 18
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -147,17 +143,28 @@ jobs:
             [[ "$API_URL" == https://*/api ]]
             curl -fsS --retry 5 --retry-all-errors --max-time 30 "$API_URL/health" | jq -e '.database == true'
           fi
-      - name: 교통소통 인증키를 Pages 서버 비밀값으로 동기화
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 마지막 정상 교통 DB 복원
+        uses: actions/cache/restore@v5
+        with:
+          path: traffic.sqlite
+          key: traffic-db-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            traffic-db-v1-
+      - name: ITS 정기 수집 및 SQLite 적재
         env:
           ITS_API_KEY: ${{ secrets.ITS_API_KEY }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          [[ "$ITS_API_KEY" =~ ^[0-9a-fA-F]{32}$ ]]
-          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/geo-workbench"
-          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api" | jq '.result.deployment_configs.production | {compatibility_date,compatibility_flags,always_use_latest_compatibility_date}'
-          printf '%s' "$ITS_API_KEY" | npx --yes wrangler@4 pages secret put ITS_API_KEY --project-name geo-workbench
+        id: collect
+        run: node --disable-warning=ExperimentalWarning scripts/refresh-traffic.mjs traffic.sqlite dist/traffic-data
+      - name: 다음 회차를 위한 공개 필드 DB 보존
+        if: steps.collect.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: traffic.sqlite
+          key: traffic-db-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
       - name: Cloudflare Pages에 게시
         uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
         with:

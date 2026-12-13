@@ -51,3 +51,4 @@ checkpoint-*/
 *.pth
 *.ckpt
 *.bin
+.wrangler/

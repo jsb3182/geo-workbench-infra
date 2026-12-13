@@ -18,14 +18,14 @@ scripts/search-files.mjs가 파일명을 검사하고 정적 배포 루트에 �
 
 1. [Supabase 서울 리전](https://supabase.com/docs/guides/platform/regions)에서 ap-northeast-2를 선택하고 백엔드의 src/main/resources/postgis.sql을 적용한다. 테이블의 공개 REST 접근을 차단하고 서버 전용 DB 계정을 쓴다. DB_URL, DB_USER, DB_PASSWORD, WEB_ORIGIN, VWORLD_KEY는 서버에서만 설정한다.
 2. backend의 Dockerfile로 빌드하고 SPRING_PROFILES_ACTIVE=web으로 실행한다. 실제 서비스는 국내에서 API와 추론, 프록시, 로그 저장이 모두 처리되는지 먼저 확인한다. 해외 환경에서는 가상 데이터만 사용하고 실제 키나 DB를 연결하지 않는다. Render 배포 훅은 BACKEND_DEPLOY_HOOK에 등록할 수 있다.
-3. [Cloudflare Pages](https://developers.cloudflare.com/pages/get-started/direct-upload/)에 geo-workbench 프로젝트를 준비하고 이 저장소의 GitHub production 환경에 CLOUDFLARE_API_TOKEN과 CLOUDFLARE_ACCOUNT_ID를 비밀값으로 저장한다. 저장소 변수 ENABLE_DEPLOY=true로 게시를 활성화한다. API_COUNTRY=KR 및 API_URL(국내 HTTPS 주소 끝에 /api 포함)을 함께 지정한 경우에만 실서비스를 빌드한다. 설정이 없으면 정적 공개판을 빌드한다. 이때 실제 주소 파일 일괄 처리는 비활성화된다. deploy-web.yml은 수동, repository_dispatch, 설정 변경 시 실행한다. 게시 활성화 시 한국 시간 오전 6시 37분에 웹 main의 변경 여부도 확인하며 같은 버전은 건너뛴다.
+3. [Cloudflare Pages](https://developers.cloudflare.com/pages/get-started/direct-upload/)에 geo-workbench 프로젝트를 준비하고 이 저장소의 GitHub production 환경에 CLOUDFLARE_API_TOKEN과 CLOUDFLARE_ACCOUNT_ID를 비밀값으로 저장한다. 저장소 변수 ENABLE_DEPLOY=true로 게시를 활성화한다. API_COUNTRY=KR 및 API_URL(국내 HTTPS 주소 끝에 /api 포함)을 함께 지정한 경우에만 실서비스를 빌드한다. 설정이 없으면 정적 공개판을 빌드한다. 이때 실제 주소 파일 일괄 처리는 비활성화된다. deploy-web.yml은 수동, repository_dispatch, 설정 변경 시 실행한다. 예약 실행은 소스가 같아도 교통 자료를 갱신한다.
 4. [keepalive-supabase.yml](.github/workflows/keepalive-supabase.yml)은 3일 간격으로 국내 API의 /health 또는 서울 상태 함수의 응답에서 database를 확인한다. 공급자의 정책에 따른 중지는 별도다.
 5. 이 저장소에 v숫자.숫자.숫자 태그를 푸시하면 release-exe.yml이 모듈의 main을 체크아웃하고 Windows 설치 파일을 이 저장소의 Releases에 게시한다. 최초 설치판은 [desktop 릴리스](https://github.com/jsb3182/geo-workbench-desktop/releases)에 있다.
 
 ## Cloudflare Pages 게시 절차
 
 - 프로젝트 이름은 geo-workbench이며 기본 주소는 [geo-workbench-33r.pages.dev](https://geo-workbench-33r.pages.dev/)다. 직접 업로드 방식으로 생성했다. 인증이 필요한 자동 배포는 [Cloudflare 공식 안내](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/)에 따라 해당 계정의 Cloudflare Pages 편집만 허용한다.
-- production 환경에서 main 브랜치만 배포하도록 설정한다. 게시 권한을 사용하는 작업은 별도로 실행한다. 빌드와 공개판 Chrome 테스트는 환경 비밀값 없이 실행한다. 웹 빌드 산출물에 서버 코드를 허용하지 않는다. 인프라 저장소의 functions/map-config.js만 별도로 게시한다.
+- production 환경에서 main 브랜치만 배포하도록 설정한다. 게시 권한을 사용하는 작업은 별도로 실행한다. 빌드와 공개판 Chrome 테스트는 환경 비밀값 없이 실행한다. 웹 빌드 산출물에 서버 코드를 허용하지 않는다. 지도 설정과 읽기 전용 교통 함수를 별도 단계에서 게시한다.
 - [웹과 API 배포](https://github.com/jsb3182/geo-workbench-infra/actions/workflows/deploy-web.yml)에서 수동으로 실행하면 웹의 최신 main을 다시 게시한다. 완료 후 운영 도메인의 revision.txt와 웹 커밋을 대조한다. 게시를 중지하려면 ENABLE_DEPLOY를 false로 변경한다.
 - 점검과 게시를 분리한다. 서울 상태 조회용 프로젝트 ID만 설정한 경우에는 별도 업무 API를 사용하지 않는다. 국내 API 설정을 변경하면 워크플로를 수동 실행한다.
 
@@ -76,5 +76,12 @@ Cloudflare Pages 프로젝트의 Settings → Variables and secrets → Producti
 
 - 도로 자료는 © OpenStreetMap contributors, [ODbL 1.0](https://www.openstreetmap.org/copyright)이다. [그래프 메타데이터](https://geo-workbench-33r.pages.dev/roads/index.json)의 parts 수만큼 같은 폴더에서 0.bin부터 순서대로 받아 이어 붙이고 SHA-256을 확인한 뒤 gzip을 해제한다.
 - 리틀엔디언 부호 없는 32비트 정수 배열 순서는 노드 수 N, 링크 수 M, 경도 N, 위도 N, 인접 배열 시작 위치 N+1, 도착 노드 번호 M, 거리 M이다. 경위도는 10만으로 나누고 거리는 10으로 나누면 미터다. 방향별 길이와 명시적 접근 제한을 처리한다. 회전 금지와 실시간 통제는 포함하지 않는다.
-- production 환경의 ITS_API_KEY를 동명 Pages 비밀값으로 동기화한다. [교통소통 함수](functions/traffic.js)는 운영 사이트의 고정 지역 코드만 허용하고 국가교통정보센터 응답 중 표시할 항목만 돌려준다. 캐시는 엣지별로 최대 30분 재사용하며 월 한도는 발급처가 관리한다. 캐시 미스, 지역과 방문 위치에 따라 호출 횟수가 달라진다. 개발자 PC의 자료를 터널로 공유하지 않는다.
-- [통계지도 함수](functions/map-layers.js)는 돌발 전국 자료, 주의운전과 CCTV 고정 권역, 예측 구간 번호만 허용한다. 서비스별 캐시를 분리하고 CCTV는 두 도로 유형을 요청한다. 교통예측은 한국 시각 기준 다음 정시, 구간 메뉴의 공식 명칭은 scripts/section_labels.py 출력으로 production 환경 변수 ITS_SECTION_LABELS를 갱신한다. 원본 엑셀은 저장하지 않는다. 응답에는 공개 표시 필드만 남기며 정확한 화면 범위와 작업 도형은 받지 않는다.
+
+## 교통정보 정기 적재
+
+- 공개 교통 조회 시에는 외부 API를 호출하지 않는다. [수집기](scripts/collect-its.mjs)는 GitHub production 환경의 ITS_API_KEY를 사용한다. 배포할 때 열쇠를 동기화할 필요가 없다. 기존 Pages에 있던 값은 사용하지 않는다.
+- [배치](scripts/refresh-traffic.mjs)는 한국 시각 05시 37분, 11시 37분, 17시 37분, 23시 37분에 실행하도록 설정했다. Actions 지연과 실패로 실제 게시 시각은 다를 수 있다. 도심 24곳은 하루 한 번, 본선·우회 예측 140개 구간은 6일 구간마다 한 번 수집한다. 돌발과 주의운전은 전국 범위, CCTV는 고속도로와 국도 자료를 함께 요청한다. 영상은 저장하지 않는다.
+- [SQLite](scripts/traffic-db.mjs)의 traffic_snapshot은 항목별 최근 검증된 결과와 UTC 밀리초 기준 수집 시각을 저장한다. 응답 실패 시 해당 항목만 이전 결과를 유지한다. 빈 목록과 잘못된 응답을 구별하고, 가장 최근 예약과 일치하는 결과만 트랜잭션으로 반영한다. 전체 배포가 실패하면 기존 운영 버전이 유지된다.
+- traffic_attempt는 중복 실행을 억제한다. traffic_budget은 한국 월별로 서비스당 최대 900건을 예약한다. 동일 키로 다른 곳에서 쓴 양은 포함되지 않는다. DB는 main의 Actions 캐시에서 복원한다. 캐시 정리나 만료 시 수집 이력과 누계가 초기화되므로 재실행 전 발급처 잔여량 확인이 필요하다. 공개 표시용 필드만 캐시에 둔다. 운영 이력의 영구 백업 용도로 쓰지 않는다.
+- 배포 전에 DB에서 검증한 JSON을 권역별로 내보낸다. Pages의 /map-layers와 /traffic은 [읽기 전용 모듈](scripts/read-traffic.mjs)로 이 파일을 읽는다. /traffic-data/* 직접 요청은 차단한다. SQLite 원본, 인증 정보, 개인 도형과 실제 화면 범위는 웹에 배포하지 않는다.
+- 공식 구간명은 scripts/section_labels.py 출력으로 production 환경 변수 ITS_SECTION_LABELS를 갱신한다. 원본 엑셀은 저장하지 않는다. 예측은 수집 직후 정시에 대한 과거 기록이며 현재 속도나 도착 시간 계산에 쓰지 않는다.
