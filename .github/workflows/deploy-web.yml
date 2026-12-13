@@ -17,7 +17,7 @@ jobs:
   verify:
     if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.ENABLE_DEPLOY == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 32
     outputs:
       revision: ${{ steps.web.outputs.revision }}
     steps:
@@ -46,7 +46,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: 등록 주소와 지도 설정의 접근 범위 검사
         if: steps.web.outputs.revision != ''
-        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs
+        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/traffic.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs
       - working-directory: web
         if: steps.web.outputs.revision != ''
         run: |
@@ -54,7 +54,7 @@ jobs:
           npm run build -- --logLevel error
           [[ -f dist/index.html && -f dist/_headers && ! -e dist/_worker.js && ! -e dist/functions ]]
           git rev-parse HEAD > dist/revision.txt
-          echo '{"version":1,"include":["/map-config"],"exclude":[]}' > dist/_routes.json
+          echo '{"version":1,"include":["/map-config","/traffic"],"exclude":[]}' > dist/_routes.json
           if [[ "$VITE_DEMO" == true ]]; then
             ./node_modules/.bin/vite preview --host 127.0.0.1 --port 5194 --strictPort &
             server=$!
@@ -66,6 +66,16 @@ jobs:
           VITE_DEMO: ${{ vars.API_COUNTRY == 'KR' && vars.API_URL != '' && 'no' || 'true' }}
           VITE_API_URL: ${{ vars.API_URL }}
           VITE_API_COUNTRY: ${{ vars.API_COUNTRY }}
+      - name: 한국 공개 도로망 검사와 생성
+        if: steps.web.outputs.revision != ''
+        timeout-minutes: 19
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check -q --only-binary=:all: osmium==4.2.0
+          python3 -m unittest discover -s tests -p test_roads.py -q
+          curl --fail --silent --show-error --location --max-time 680 --retry 1 -o "$RUNNER_TEMP/korea.osm.pbf" https://download.geofabrik.de/asia/south-korea-latest.osm.pbf
+          python3 scripts/roads.py "$RUNNER_TEMP/korea.osm.pbf" web/dist/roads
+          jq -e '.nodes > 100000 and .links > 100000 and .parts <= 12' web/dist/roads/index.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: steps.web.outputs.revision != ''
         with:
@@ -109,6 +119,15 @@ jobs:
             [[ "$API_URL" == https://*/api ]]
             curl -fsS --retry 5 --retry-all-errors --max-time 30 "$API_URL/health" | jq -e '.database == true'
           fi
+      - name: 교통소통 인증키를 Pages 서버 비밀값으로 동기화
+        env:
+          ITS_API_KEY: ${{ secrets.ITS_API_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          [[ "$ITS_API_KEY" =~ ^[0-9a-fA-F]{32}$ ]]
+          printf '%s' "$ITS_API_KEY" | npx --yes wrangler@4 pages secret put ITS_API_KEY --project-name geo-workbench
       - name: Cloudflare Pages에 게시
         uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
         with:
@@ -141,7 +160,7 @@ jobs:
           grep -Eiq '^x-content-type-options: *nosniff' headers.txt
           grep -Fq "Sitemap: $base/sitemap.xml" robots.txt
           grep -Fq "<loc>$base/</loc>" sitemap.xml
-          for page in geocoding coordinates gis-data spatial-analysis; do
+          for page in geocoding coordinates gis-data spatial-analysis chat about; do
             url="$base/guides/$page/"
             grep -Fq "<loc>$url</loc>" sitemap.xml
             curl -fsS --retry 3 --max-time 15 "$url" -o "$page.html"

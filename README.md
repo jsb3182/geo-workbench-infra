@@ -69,3 +69,11 @@ Cloudflare Pages 프로젝트의 Settings → Variables and secrets → Producti
 - 공개가 허용된 합성 PMTiles만 `npx wrangler r2 object put 버킷명/demo.pmtiles --file ./demo.pmtiles --remote`로 게시한다. 허용 출처만 CORS에서 GET과 Range 요청을 허용한다. 제한 좌표 원본은 R2에 두지 않는다.
 - Sentry의 서버와 브라우저 프로젝트를 분리한다. SENTRY_DSN 및 VITE_SENTRY_DSN은 각 환경에 설정하고 새 오류 발생 시 담당자 알림을 연결한다. 주소, 요청 본문, 좌표, 인증키, 세션 재생을 수집하지 않는다.
 - Renovate 앱에 6개 저장소 권한을 부여하면 각 renovate.json 설정으로 PR을 검토할 수 있다.
+
+## 공개 도로망과 교통 조회
+
+공개판은 사용자 PC와 독립적으로 작동한다. GitHub Actions가 [Geofabrik 한국 자료](https://download.geofabrik.de/asia/south-korea.html)를 받아 [도로망 생성기](scripts/roads.py)에서 자동차가 다닐 수 있는 도로를 선별한다. 이 입력에는 개인 파일, 브이월드 원본, KTDB 신청 자료가 없다. 생성된 그래프는 빌드 결과로만 전송한다.
+
+- 도로 자료는 © OpenStreetMap contributors, [ODbL 1.0](https://www.openstreetmap.org/copyright)이다. [그래프 메타데이터](https://geo-workbench-33r.pages.dev/roads/index.json)의 parts 수만큼 같은 폴더에서 0.bin부터 순서대로 받아 이어 붙이고 SHA-256을 확인한 뒤 gzip을 해제한다.
+- 리틀엔디언 부호 없는 32비트 정수 배열 순서는 노드 수 N, 링크 수 M, 경도 N, 위도 N, 인접 배열 시작 위치 N+1, 도착 노드 번호 M, 거리 M이다. 경위도는 10만으로 나누고 거리는 10으로 나누면 미터다. 방향별 길이와 명시적 접근 제한을 처리한다. 회전 금지와 실시간 통제는 포함하지 않는다.
+- production 환경의 ITS_API_KEY를 동명 Pages 비밀값으로 동기화한다. [교통소통 함수](functions/traffic.js)는 운영 사이트의 고정 지역 코드만 허용하고 국가교통정보센터 응답 중 표시할 항목만 돌려준다. 캐시는 엣지별로 최대 30분 재사용하며 월 한도는 발급처가 관리한다. 캐시 미스, 지역과 방문 위치에 따라 호출 횟수가 달라진다. 개발자 PC의 자료를 터널로 공유하지 않는다.
