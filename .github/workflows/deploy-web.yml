@@ -51,7 +51,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: 등록 주소와 지도 설정의 접근 범위 검사
         if: steps.web.outputs.revision != ''
-        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/traffic.test.mjs tests/map-layers.test.mjs tests/traffic-db.test.mjs tests/transfer.test.mjs tests/snapshot.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs
+        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/traffic.test.mjs tests/map-layers.test.mjs tests/traffic-db.test.mjs tests/transfer.test.mjs tests/snapshot.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs tests/check-public.test.mjs
       - working-directory: web
         if: steps.web.outputs.revision != ''
         run: |
@@ -213,6 +213,8 @@ jobs:
             sleep 5
           done
           exit 1
+      - name: 외부 방문자 환경에서 HTTPS와 공개 화면 보안 정책 확인
+        run: node scripts/check-public.mjs
       - name: 외부에서 공개 화면과 검색용 문서 확인
         run: |
           set -euo pipefail
