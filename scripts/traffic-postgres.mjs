@@ -1,3 +1,4 @@
+import {X509Certificate} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import {jobs,valid,zones} from './traffic-db.mjs'
 
@@ -14,8 +15,10 @@ export async function openClient(options){
 export function connection(env){
   const {TRAFFIC_POOL_HOST:host,TRAFFIC_DB_PASSWORD:password,SEOUL_HEALTH_PROJECT:project}=env
   ensure(/^aws-\d+-ap-northeast-2\.pooler\.supabase\.com$/.test(host)&&/^[a-z]{20}$/.test(project)&&password?.length>=24)
+  const ca=env.TRAFFIC_DB_CA?.trim()
+  ensure(ca&&new X509Certificate(ca).ca)
   return {host,port:5432,user:'geo_traffic_sync.'+project,password,database:'postgres',
-    max:1,prepare:false,ssl:{rejectUnauthorized:true},connect_timeout:12,idle_timeout:10,onnotice:()=>{}}
+    max:1,prepare:false,ssl:{ca,rejectUnauthorized:true},connect_timeout:12,idle_timeout:10,onnotice:()=>{}}
 }
 function fields(row,allowed){
   ensure(row&&typeof row==='object'&&!Array.isArray(row)&&Object.keys(row).every(k=>allowed.includes(k)))
@@ -96,6 +99,13 @@ export async function saveAndRead(sql,batch){
       set_config('search_path','pg_catalog,'||extnamespace::regnamespace::text,true)
       from pg_extension where extname='postgis'`
     ensure(role?.name==='geo_traffic_sync')
+    const [privilege]=await tx`select not (rolsuper or rolbypassrls or rolcreatedb or rolcreaterole or rolreplication or rolinherit)
+      and not exists (select from pg_auth_members where member=pg_roles.oid)
+      and not has_schema_privilege(current_user,'traffic_private','create')
+      and not has_schema_privilege('anon','traffic_private','usage')
+      and not has_schema_privilege('authenticated','traffic_private','usage') as restricted
+      from pg_roles where rolname=current_user`
+    ensure(privilege?.restricted)
     const [access]=await tx`select count(*)::int as n,
       bool_and(relrowsecurity and not has_table_privilege(current_user,oid,'TRUNCATE')
         and not has_table_privilege('anon',oid,'SELECT')

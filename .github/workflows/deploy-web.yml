@@ -161,7 +161,7 @@ jobs:
           SEOUL_HEALTH_PROJECT: ${{ vars.SEOUL_HEALTH_PROJECT }}
           TRAFFIC_POOL_HOST: ${{ vars.TRAFFIC_POOL_HOST }}
           TRAFFIC_DB_PASSWORD: ${{ secrets.TRAFFIC_DB_PASSWORD }}
-          TRAFFIC_DB_REQUIRED: ${{ vars.TRAFFIC_DB_REQUIRED }}
+          TRAFFIC_DB_CA: ${{ vars.TRAFFIC_DB_CA }}
           ITS_API_KEY: ${{ secrets.ITS_API_KEY }}
           ITS_PARTS: ${{ secrets.ITS_PARTS }}
           ITS_DATA_00: ${{ secrets.ITS_DATA_00 }}

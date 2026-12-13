@@ -1,3 +1,4 @@
+import {rootCertificates} from 'node:tls'
 import {spawnSync} from 'node:child_process'
 import {mkdtempSync,readFileSync,existsSync,readdirSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
@@ -5,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {seal} from '../scripts/transfer.mjs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {jobs,zones} from '../scripts/traffic-db.mjs'
+import {jobs,zones,writeRows} from '../scripts/traffic-db.mjs'
 import {openClient,checkBatch,connection,saveAndRead} from '../scripts/traffic-postgres.mjs'
 
 const time=Date.now()-60000
@@ -25,8 +26,11 @@ function batch(){
 }
 test('서울 세션 풀러와 전용 계정만 허용하며 연결 정보 일부 누락 시 중단',()=>{
   const host='aws-1-ap-northeast-2.pooler.supabase.com'
-  const env={TRAFFIC_POOL_HOST:host,SEOUL_HEALTH_PROJECT:'a'.repeat(20),TRAFFIC_DB_PASSWORD:crypto.randomUUID()}
+  const env={TRAFFIC_DB_CA:rootCertificates[0],TRAFFIC_POOL_HOST:host,SEOUL_HEALTH_PROJECT:'a'.repeat(20),TRAFFIC_DB_PASSWORD:crypto.randomUUID()}
   assert.equal(connection(env).ssl.rejectUnauthorized,true)
+  assert.equal(connection(env).ssl.ca,env.TRAFFIC_DB_CA)
+  assert.throws(()=>connection({...env,TRAFFIC_DB_CA:''}))
+  assert.throws(()=>connection({...env,TRAFFIC_DB_CA:'손상된 인증서'}))
   assert.equal(connection(env).user,'geo_traffic_sync.'+env.SEOUL_HEALTH_PROJECT)
   for(const value of ['',host+'.example.org',host+':6543','aws-1-us-west-1.pooler.supabase.com']){
     assert.throws(()=>connection({...env,TRAFFIC_POOL_HOST:value}))
@@ -51,7 +55,7 @@ test('전국 167개 구분과 수집 시도·사용량이 온전한 자료만 �
   }
 })
 
-test('연결 전 자료의 게시 형식과 설정 누락 시 게시 차단·비밀값 비노출',t=>{
+test('DB 설정이 전부 또는 일부 없으면 공개 파일 생성 차단·비밀값 비노출',t=>{
   const dir=mkdtempSync(join(tmpdir(),'postgis-export-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))
   const key=crypto.randomUUID().replaceAll('-','')
@@ -61,17 +65,22 @@ test('연결 전 자료의 게시 형식과 설정 누락 시 게시 차단·비
     return spawnSync(process.execPath,['--disable-warning=ExperimentalWarning','scripts/receive-traffic.mjs',join(dir,'data')],
       {env:{...env,...extra},encoding:'utf8',windowsHide:true})
   }
-  for(const extra of [{TRAFFIC_DB_REQUIRED:'true'},{TRAFFIC_DB_PASSWORD:secret},{TRAFFIC_POOL_HOST:'example.org'}]){
+  for(const extra of [{},{TRAFFIC_DB_REQUIRED:'false'},{TRAFFIC_DB_REQUIRED:'true'},{TRAFFIC_DB_PASSWORD:secret},{TRAFFIC_POOL_HOST:'example.org'}]){
     const result=run(extra)
     assert.equal(result.status,1)
     assert.doesNotMatch(result.stdout+result.stderr,new RegExp(key+'|'+secret))
     assert.equal(existsSync(join(dir,'data')),false)
   }
-  const result=run({})
-  assert.equal(result.status,0)
+})
+
+test('전국 레이어 607개 출력과 소통 수집 시각·이전 자료 표시 보존',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'postgis-format-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const rows=batch().records.map(r=>({...r,success:r.id==='flow-jeju'?0:1}))
+  assert.equal(writeRows(rows,join(dir,'data')),167)
   assert.equal(readdirSync(join(dir,'data')).length,607)
   const output=JSON.parse(readFileSync(join(dir,'data','flow-jeju.json'),'utf8'))
-  assert.deepEqual(output,{area:'제주',count:0,items:[],at:time,previous:false})
+  assert.deepEqual(output,{area:'제주',count:0,items:[],at:time,previous:true})
 })
 
 // 외부 DB로 시험 자료가 나가지 않도록 별도 로컬 클러스터에만 연결한다.
