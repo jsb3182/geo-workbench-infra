@@ -1,0 +1,113 @@
+import {spawnSync} from 'node:child_process'
+import {mkdtempSync,readFileSync,existsSync,readdirSync,rmSync} from 'node:fs'
+import {join} from 'node:path'
+import {tmpdir} from 'node:os'
+import {seal} from '../scripts/transfer.mjs'
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {jobs,zones} from '../scripts/traffic-db.mjs'
+import {openClient,checkBatch,connection,saveAndRead} from '../scripts/traffic-postgres.mjs'
+
+const time=Date.now()-60000
+const sample=job=>{
+  if(job.layer==='forecast')return {date:'20261213',hour:'18',main:null,detour:null}
+  if(job.layer==='flow')return {area:zones[job.code][0],count:0,items:[]}
+  if(job.layer==='event')return {items:[]}
+  if(job.layer==='safe')return {items:[{kind:'safe',x:127,y:37,name:'주의',detail:'',id:'safe:0'}]}
+  return {items:[{kind:'camera',x:129.1,y:35.2,name:'검증',id:'camera:0'}]}
+}
+function batch(){
+  return {
+    records:jobs.map(job=>({id:job.id,at:time,body:JSON.stringify(sample(job))})),
+    attempts:jobs.map(job=>({id:job.id,attempted:time,success:1})),
+    stats:[...new Set(jobs.map(job=>job.layer))].map(layer=>({month:'2026-12',layer,calls:2}))
+  }
+}
+test('서울 세션 풀러와 전용 계정만 허용하며 연결 정보 일부 누락 시 중단',()=>{
+  const host='aws-1-ap-northeast-2.pooler.supabase.com'
+  const env={TRAFFIC_POOL_HOST:host,SEOUL_HEALTH_PROJECT:'a'.repeat(20),TRAFFIC_DB_PASSWORD:crypto.randomUUID()}
+  assert.equal(connection(env).ssl.rejectUnauthorized,true)
+  assert.equal(connection(env).user,'geo_traffic_sync.'+env.SEOUL_HEALTH_PROJECT)
+  for(const value of ['',host+'.example.org',host+':6543','aws-1-us-west-1.pooler.supabase.com']){
+    assert.throws(()=>connection({...env,TRAFFIC_POOL_HOST:value}))
+  }
+  assert.throws(()=>connection({...env,TRAFFIC_DB_PASSWORD:''}))
+  assert.throws(()=>connection({...env,SEOUL_HEALTH_PROJECT:'postgres'}))
+})
+test('전국 167개 구분과 수집 시도·사용량이 온전한 자료만 허용',()=>{
+  checkBatch(batch())
+  for(const mutate of [
+    b=>b.records.pop(),b=>b.records[0]=b.records[1],b=>b.records[3].at=Date.now()+360000,
+    b=>b.attempts.pop(),b=>b.attempts[0].success=3,b=>b.stats[0].layer='invalid',
+    b=>b.stats[0].calls=901,b=>b.stats[0].month='2026-13',
+    b=>b.records[0].body='{"items":[],"token":"test"}',
+    b=>b.records[2].body=b.records[2].body.replace('129.1','-70'),
+    b=>b.records[2].body=b.records[2].body.replace('"검증"','"검증","url":"https://example.org"'),
+    b=>b.records[3].body='{"area":"잘못된 위치","items":[],"count":0}'
+  ]){
+    const bad=batch()
+    mutate(bad)
+    assert.throws(()=>checkBatch(bad))
+  }
+})
+
+test('연결 전 자료의 게시 형식과 설정 누락 시 게시 차단·비밀값 비노출',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'postgis-export-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const key=crypto.randomUUID().replaceAll('-','')
+  const secret=crypto.randomUUID()
+  const env={ITS_API_KEY:key,ITS_PARTS:'1',ITS_DATA_00:seal(batch(),key),SystemRoot:process.env.SystemRoot||''}
+  function run(extra){
+    return spawnSync(process.execPath,['--disable-warning=ExperimentalWarning','scripts/receive-traffic.mjs',join(dir,'data')],
+      {env:{...env,...extra},encoding:'utf8',windowsHide:true})
+  }
+  for(const extra of [{TRAFFIC_DB_REQUIRED:'true'},{TRAFFIC_DB_PASSWORD:secret},{TRAFFIC_POOL_HOST:'example.org'}]){
+    const result=run(extra)
+    assert.equal(result.status,1)
+    assert.doesNotMatch(result.stdout+result.stderr,new RegExp(key+'|'+secret))
+    assert.equal(existsSync(join(dir,'data')),false)
+  }
+  const result=run({})
+  assert.equal(result.status,0)
+  assert.equal(readdirSync(join(dir,'data')).length,607)
+  const output=JSON.parse(readFileSync(join(dir,'data','flow-jeju.json'),'utf8'))
+  assert.deepEqual(output,{area:'제주',count:0,items:[],at:time,previous:false})
+})
+
+// 외부 DB로 시험 자료가 나가지 않도록 별도 로컬 클러스터에만 연결한다.
+test('PostGIS 재적재·구본·동일 시각 충돌·빈 레이어와 접근 제한', {skip:!process.env.TEST_TRAFFIC_PORT},async t=>{
+  const sql=await openClient({host:'127.0.0.1',port:Number(process.env.TEST_TRAFFIC_PORT),database:'postgres',
+    user:'geo_traffic_sync',password:process.env.TEST_TRAFFIC_PASS,max:1})
+  t.after(()=>sql.end())
+  const source=batch()
+  for(let i=0;i<2;i++){
+    const snapshot=await saveAndRead(sql,source)
+    assert.equal(snapshot.records.length,167)
+    assert.equal(snapshot.points,2)
+  }
+  const [r]=await sql`select st_srid(geom) as srid,st_x(geom) as x from traffic_private.point where layer='camera'`
+  assert.equal(r.srid,4326)
+  assert.equal(r.x,129.1)
+  const updated=batch()
+  updated.records[1].body='{"items":[]}'
+  await assert.rejects(saveAndRead(sql,updated))
+  assert.equal((await saveAndRead(sql,source)).points,2)
+  updated.records[1].at+=5000
+  updated.attempts[1].attempted+=5000
+  updated.attempts[0].attempted+=10000
+  updated.attempts[0].success=0
+  updated.stats[0].calls++
+  assert.equal((await saveAndRead(sql,updated)).points,1)
+  const latest=await saveAndRead(sql,source)
+  assert.equal(latest.points,1)
+  assert.equal(latest.stats.find(b=>b.layer==='event').calls,3)
+  assert.equal(latest.attempts.find(a=>a.id==='event').success,0)
+  await sql`delete from traffic_private.point where layer='camera'`
+  await assert.rejects(saveAndRead(sql,source))
+  await assert.rejects(sql`delete from traffic_private.snapshot`)
+  await assert.rejects(sql`create table traffic_private.forbidden(id int)`)
+  const [rights]=await sql`select has_schema_privilege('anon','traffic_private','usage') as anon,
+    has_schema_privilege('authenticated','traffic_private','usage') as auth,
+    (select bool_and(relrowsecurity) from pg_class where relnamespace='traffic_private'::regnamespace and relkind='r') as rls`
+  assert.deepEqual({...rights},{anon:false,auth:false,rls:true})
+})

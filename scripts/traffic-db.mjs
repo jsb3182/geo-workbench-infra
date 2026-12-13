@@ -87,11 +87,14 @@ export function slot(x,y){
   return Math.floor((y-32.75)*2)*17+Math.floor((x-123.75)*2)
 }
 export function exportRows(db,dir){
+  return writeRows(db.prepare(`SELECT s.id,s.at,s.body,a.success FROM traffic_snapshot s
+    JOIN traffic_attempt a ON a.id=s.id`).iterate(),dir)
+}
+export function writeRows(rows,dir){
   mkdirSync(dir,{recursive:true})
   const write=(id,value)=>writeFileSync(join(dir,id+'.json'),JSON.stringify(value))
   let count=0
-  for(const row of db.prepare(`SELECT s.id,s.at,s.body,a.success FROM traffic_snapshot s
-    JOIN traffic_attempt a ON a.id=s.id`).iterate()){
+  for(const row of rows){
     if(!keys.has(row.id))throw Error('허용하지 않은 자료 구분')
     const meta={at:row.at,previous:!row.success}
     const data=JSON.parse(row.body)

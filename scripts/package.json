@@ -1,0 +1,7 @@
+{
+  "name": "geo-workbench-traffic",
+  "private": true,
+  "dependencies": {
+    "postgres": "3.4.11"
+  }
+}

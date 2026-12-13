@@ -103,8 +103,12 @@ jobs:
           name: web
           path: web/dist
           retention-days: 3
-  publish:
+  postgis:
+    if: needs.verify.outputs.revision != ''
     needs: verify
+    uses: ./.github/workflows/check-postgis.yml
+  publish:
+    needs: [verify, postgis]
     if: vars.ENABLE_DEPLOY == 'true' && needs.verify.outputs.revision != ''
     timeout-minutes: 18
     runs-on: ubuntu-latest
@@ -150,8 +154,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: 국내 수집본 인증 및 SQLite 복원
+      - name: 고정 버전 교통 DB 드라이버 설치
+        run: npm ci --prefix scripts --ignore-scripts --no-fund --no-audit
+      - name: 국내 수집본 인증 및 서울 PostGIS 적재 확인
         env:
+          SEOUL_HEALTH_PROJECT: ${{ vars.SEOUL_HEALTH_PROJECT }}
+          TRAFFIC_POOL_HOST: ${{ vars.TRAFFIC_POOL_HOST }}
+          TRAFFIC_DB_PASSWORD: ${{ secrets.TRAFFIC_DB_PASSWORD }}
+          TRAFFIC_DB_REQUIRED: ${{ vars.TRAFFIC_DB_REQUIRED }}
           ITS_API_KEY: ${{ secrets.ITS_API_KEY }}
           ITS_PARTS: ${{ secrets.ITS_PARTS }}
           ITS_DATA_00: ${{ secrets.ITS_DATA_00 }}
@@ -186,7 +196,7 @@ jobs:
           ITS_DATA_29: ${{ secrets.ITS_DATA_29 }}
           ITS_DATA_30: ${{ secrets.ITS_DATA_30 }}
           ITS_DATA_31: ${{ secrets.ITS_DATA_31 }}
-        run: node --disable-warning=ExperimentalWarning scripts/receive-traffic.mjs traffic.sqlite dist/traffic-data
+        run: node --disable-warning=ExperimentalWarning scripts/receive-traffic.mjs dist/traffic-data
       - name: Cloudflare Pages에 게시
         uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
         with:

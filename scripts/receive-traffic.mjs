@@ -1,12 +1,38 @@
-import {openStore,exportRows} from './traffic-db.mjs'
-import {packetFrom,restore,unseal} from './transfer.mjs'
-const [path,target]=process.argv.slice(2)
-const db=openStore(path)
+import {writeRows} from './traffic-db.mjs'
+import {packetFrom,unseal} from './transfer.mjs'
+import {checkBatch,openClient,connection,saveAndRead} from './traffic-postgres.mjs'
+import {createHash} from 'node:crypto'
+
+// 전송 자료가 달라지면 재게시 전에 원본 DB와 비교할 수 있는 요약값도 달라진다.
+function digest(batch){
+  const sorted=(rows,key)=>rows.map(key).sort()
+  return createHash('sha256').update(JSON.stringify([
+    sorted(batch.records,r=>[r.id,r.at,r.body]),sorted(batch.attempts,r=>[r.id,r.attempted,r.success]),
+    sorted(batch.stats,r=>[r.month,r.layer,r.calls])
+  ])).digest('hex')
+}
+async function load(env){
+  const batch=unseal(packetFrom(env),env.ITS_API_KEY?.trim())
+  checkBatch(batch)
+  console.log('검증한 전송본 SHA-256',digest(batch))
+  if(!env.TRAFFIC_POOL_HOST&&!env.TRAFFIC_DB_PASSWORD&&env.TRAFFIC_DB_REQUIRED!=='true'){
+    console.log('서울 DB 연결 전 · 인증한 기존 수집본 게시')
+    return batch
+  }
+  const sql=await openClient(connection(env))
+  try{
+    const data=await saveAndRead(sql,batch)
+    console.log('서울 PostGIS 재조회 완료',data.records.length,'좌표',data.points,'변경',data.changed)
+    return data
+  }finally{await sql.end({timeout:3})}
+}
 try{
-  const incoming=unseal(packetFrom(process.env),process.env.ITS_API_KEY?.trim())
-  restore(db,incoming)
-  const count=exportRows(db,target)
-  const stats=db.prepare("SELECT CASE WHEN id LIKE 'flow-%' THEN 'flow' WHEN id LIKE 'forecast-%' THEN 'forecast' ELSE id END AS category,count(*) AS n FROM traffic_snapshot GROUP BY category").all()
-  console.log('저장 검증',count,stats.map(s=>s.category+'='+s.n).join(' '))
-  if(stats.length<5||count<100)throw Error('수집 미완료 · 기존 배포를 유지합니다.')
-}finally{db.close()}
+  const {records,attempts}=await load(process.env)
+  const success=new Map(attempts.map(a=>[a.id,a.success]))
+  const count=writeRows(records.map(row=>({...row,success:success.get(row.id)})),process.argv[2])
+  console.log('공개 자료 생성',count)
+}catch{
+  // 드라이버 오류에는 SQL 인자나 접속 정보가 포함될 수 있다.
+  console.error('교통 자료 또는 서울 DB 검증 실패 · 이전 배포를 유지합니다.')
+  process.exitCode=1
+}

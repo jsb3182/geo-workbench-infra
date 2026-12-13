@@ -1,0 +1,42 @@
+name: 교통 PostGIS 통합 검증
+on:
+  workflow_call:
+  push:
+    branches: [develop]
+    paths: [scripts/**, tests/**, supabase/traffic.sql, .github/workflows/check-postgis.yml]
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 드라이버 무결성과 알려진 취약점 확인
+        run: |
+          npm ci --prefix scripts --ignore-scripts --no-fund --no-audit
+          npm audit --prefix scripts --omit=dev --audit-level=moderate
+      - name: 격리된 PostGIS에서 역할 권한 및 재적재 확인
+        run: |
+          set -euo pipefail
+          export POSTGRES_PASSWORD=$(openssl rand -hex 24)
+          export TEST_TRAFFIC_PASS=$(openssl rand -hex 24)
+          export TEST_TRAFFIC_PORT=55432
+          docker run --rm -d --name traffic-test -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD \
+            postgis/postgis:17-3.5@sha256:01a6a70e41e6c4467c8f55f6063555ed72db2d6662cd0d571040d42eadaeb6f6
+          trap 'docker stop traffic-test >/dev/null' EXIT
+          export PGPASSWORD="$POSTGRES_PASSWORD" PGHOST=127.0.0.1 PGPORT="$TEST_TRAFFIC_PORT" PGUSER=postgres PGDATABASE=postgres
+          for i in {1..50}; do
+            if pg_isready -q; then break; fi
+            sleep 1
+          done
+          psql -Xq -v ON_ERROR_STOP=1 -c 'create role anon; create role authenticated; create role service_role;'
+          for i in 1 2; do psql -Xq -v ON_ERROR_STOP=1 -f supabase/traffic.sql; done
+          printf "alter role geo_traffic_sync login password '%s';\n" "$TEST_TRAFFIC_PASS" | psql -Xq -v ON_ERROR_STOP=1
+          unset POSTGRES_PASSWORD PGPASSWORD
+          node --disable-warning=ExperimentalWarning --test --test-reporter=dot tests/traffic-postgres.test.mjs

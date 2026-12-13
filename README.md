@@ -85,7 +85,34 @@ Cloudflare Pages 프로젝트의 Settings → Variables and secrets → Producti
 2. [적재 코드](scripts/traffic-db.mjs)는 한국 시각 6시간 구간별로 돌발·주의운전·CCTV 메타데이터를 수집 대상으로 삼는다. 도심 24곳은 하루 한 번, 본선과 우회 예측 140구간은 6일 구간마다 한 번이다. 실행 간격에 따라 실제 시각은 달라진다. 영상은 저장하지 않는다.
 3. traffic_snapshot은 항목별 최종 정상 결과와 수집 시각을 보관한다. 오류는 이전 값을 유지하고 비어 있는 정상 응답과 구분한다. traffic_attempt는 중복 실행을 억제하며 traffic_budget은 한국 시각 기준 월별 서비스당 최대 900건을 예약한다. 같은 키로 다른 곳에서 사용한 양은 별도다. DB를 새로 만들면 누계가 초기화되므로 원본 DB를 유지한다.
 4. [전송기](scripts/send-traffic.mjs)는 공개 필드와 수집 상태를 압축하고 임의 salt와 전용 HKDF 문맥으로 발급 키에서 파생한 키로 AES-256-GCM 인증 암호화한다. GitHub production 환경에서 ITS_PARTS와 ITS_DATA_00부터의 조각을 사용한다. 기존 ITS_API_KEY와 동일한 설정이 필요하다. 조각 쓰기가 끝나면 main의 deploy-web.yml을 실행한다. 원본 응답, API 키 및 SQLite 파일을 Git에 올리지 않는다.
-5. [배포 작업](scripts/receive-traffic.mjs)은 전송본 인증에 성공한 뒤 격리된 SQLite에 복원한다. 권역별 JSON을 만들어 Pages에 배포한다. [읽기 전용 함수](scripts/read-traffic.mjs)는 등록 도메인과 요청 코드를 확인한다. /traffic-data/* 직접 접근을 차단한다. 자료 파일 배포에 실패하면 기존 공개본을 유지한다. 수집본을 다시 읽어도 ITS를 호출하지 않는다.
+5. [배포 작업](scripts/receive-traffic.mjs)은 전송본 인증 후 167개 항목을 검증한다. 서울 DB 연결 후에는 PostGIS에 저장하고 다시 읽은 내용으로 권역별 JSON을 만들어 Pages에 배포한다. [읽기 전용 함수](scripts/read-traffic.mjs)는 등록 도메인과 요청 코드를 확인한다. /traffic-data/* 직접 접근을 차단한다. 자료 파일 배포에 실패하면 기존 공개본을 유지한다. 수집본을 다시 읽어도 ITS를 호출하지 않는다.
 6. 공식 구간 메뉴는 scripts/section_labels.py 출력으로 production 환경 변수 ITS_SECTION_LABELS를 갱신한다. 원본 엑셀은 저장하지 않는다. 예측 기록은 수집 시점에 예고된 속도이며 주행 소요 시간으로 사용하지 않는다.
 
 GitHub 실행기의 ITS 직접 연결은 2026-12-13에 세 운영체제에서 시간 초과가 발생했다. check-traffic.yml로 인증 없이 연결만 재점검할 수 있다. 배포 예약은 기존 자료의 재게시만 수행한다. 별도 국내 수집 실행이 있어야 자료가 갱신된다.
+
+## 서울 Supabase 교통 DB 전환
+
+전국 단위로 요청하는 돌발·주의운전·CCTV의 범위는 경도 124~132도, 위도 33~39도다. 응답에 없는 지점을 채우지 않는다. 소통은 전국 17개 시도에 걸친 도심 24곳에서 각각 중심 ±0.02도 안의 건수와 최대 8개 표본만 보관한다. 교통예측은 공식 140개 구간으로 한정하고 값이 없으면 null을 유지한다. 도심 및 구간에는 인위적인 점을 만들지 않는다.
+
+### 최초 연결
+
+1. 서울 프로젝트의 [SQL Editor](https://supabase.com/dashboard)에서 관리자가 [교통 스키마](supabase/traffic.sql)를 적용한다. 기존 PostGIS를 이용한다. 운영자 역할을 배포에 넣지 않는다. 전용 역할은 처음에 로그인이 꺼져 있다. 별도 보안 세션에서 전용 역할 geo_traffic_sync만 로그인할 수 있도록 설정하고, 안전하게 생성한 임의 비밀번호를 부여한다. 관리자 암호, 비밀번호를 넣은 쿼리 및 접속 URI를 기록하거나 공유하지 않는다.
+2. [Connect의 Session pooler](https://supabase.com/docs/guides/database/connecting-to-postgres)에서 서울 호스트만 확인한다. GitHub production 환경에서 TRAFFIC_POOL_HOST 변수에는 호스트 이름만, TRAFFIC_DB_PASSWORD 비밀값에는 24자 이상의 전용 암호만 설정한다. 사용자 이름은 기존 SEOUL_HEALTH_PROJECT를 이용해 조립한다. 5432 포트, 서울 도메인, 인증서 검증을 강제한다. JWT 예외와 Data API 설정은 변경하지 않는다.
+3. 최초 전환 때 TRAFFIC_DB_REQUIRED 변수를 true로 고정하고 main의 deploy-web.yml을 수동 실행한다. 연결 전에는 세 항목 모두 미설정일 때만 기존 암호화 자료를 게시한다. 연결 후에는 DB에 접근할 수 없거나 필드·좌표·권한 검증이 틀리면 중단한다. 연결 전 게시 메시지를 이전 성공으로 간주하지 않는다.
+4. 실행 기록에서 전송본 SHA-256과 서울 PostGIS 재조회 완료 문구, SQL의 건수를 대조한다. 같은 자료를 다시 실행하면 변경 건수가 0이어야 한다. Pages에는 공개용 JSON만 올린다. 전용 비밀번호와 관리자 권한은 Pages에 전달하지 않는다.
+
+```sql
+select (select count(*) from traffic_private.snapshot) as snapshots,
+       (select count(*) from traffic_private.attempt) as attempts,
+       (select count(*) from traffic_private.budget) as budgets,
+       (select count(*) from traffic_private.point) as points;
+select layer, count(*) from traffic_private.point group by layer;
+select has_schema_privilege('anon','traffic_private','usage') as anon_access,
+       has_schema_privilege('authenticated','traffic_private','usage') as user_access;
+```
+
+### 검증 및 장애 대응
+
+- 2026-12-13 원본 기준으로 스냅샷 167개, 시도 167개, 사용량 5개, 공간점 11,395개다. 두 접근 결과 모두 false여야 한다. 수집 시각에 따라 분포와 점 수가 달라진다.
+- [배치](scripts/traffic-postgres.mjs)는 단일 트랜잭션에서 동시 실행을 직렬화한다. 새로 수집한 항목만 갱신하고 변경된 위치 레이어만 다시 구성한다. GiST 공간 인덱스와 EPSG:4326을 사용한다. 소통·예측·사용량 및 좌표를 재검증한 후 커밋한다. 공개 읽기 요청은 DB 연결을 사용하지 않는다.
+- 스키마나 권한이 잘못되면 직전 게시본을 유지하고 원인을 수정한 뒤 같은 전송본으로 재시도한다. 원본 SQLite는 수집 한도 관리와 복구에 필요하므로 유지한다. 테스트 때는 [독립된 PostGIS 워크플로](.github/workflows/check-postgis.yml)를 사용한다. 운영 DB에서는 시험 데이터를 생성하지 않는다.
