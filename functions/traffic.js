@@ -24,7 +24,7 @@ const zones={"seoul":["서울 도심",126.98,37.565],
   "jeju":["제주",126.52,33.5],
   "jejuSouth":["서귀포",126.56,33.25]}
 const root='https://geo-workbench-33r.pages.dev'
-const reject=status=>new Response(null,{status,headers:{'Cache-Control':'no-store'}})
+const reject=(status,cause='invalid')=>new Response(null,{status,headers:{'Cache-Control':'no-store','X-Traffic-Status':cause}})
 export async function onRequest({request,env}){
   const url=new URL(request.url)
   const code=url.searchParams.get('zone')
@@ -38,11 +38,14 @@ export async function onRequest({request,env}){
   const [area,x,y]=zones[code]
   const args=new URLSearchParams({apiKey:env.ITS_API_KEY.trim(),type:'all',drcType:'all',getType:'json',
     minX:(x-.02).toFixed(3),maxX:(x+.02).toFixed(3),minY:(y-.02).toFixed(3),maxY:(y+.02).toFixed(3)})
+  let phase='connect'
   try{
-    const response=await fetch('https://openapi.its.go.kr:9443/trafficInfo?'+args,{redirect:'error',signal:AbortSignal.timeout(12000)})
-    if(!response.ok)return reject(502)
+    const response=await fetch('https://openapi.its.go.kr:9443/trafficInfo?'+args,{redirect:'manual',headers:{Accept:'application/json'},signal:AbortSignal.timeout(12000)})
+    if(!response.ok)return reject(502,'source-'+response.status)
+    phase='decode'
     const data=await response.json()
-    if(String(data.header?.resultCode)!=='0'||!data.body)return reject(502)
+    if(String(data.header?.resultCode)!=='0'||!data.body)return reject(502,'unavailable')
+    phase='format'
     const rows=[]
     for(const r of data.body.items||[]){
       const date=String(r.createdDate),speed=Number(r.speed),link=String(r.linkId)
@@ -53,7 +56,7 @@ export async function onRequest({request,env}){
     rows.sort((a,b)=>b.time.localeCompare(a.time)||a.speed-b.speed)
     const result=Response.json({area,count:rows.length,items:rows.slice(0,8)},
       {headers:{'Cache-Control':'public, max-age=1800','Cross-Origin-Resource-Policy':'same-origin','X-Content-Type-Options':'nosniff'}})
-    await cache.put(id,result.clone())
+    await cache.put(id,result.clone()).catch(()=>{})
     return result
-  }catch{return reject(502)}
+  }catch{return reject(502,phase)}
 }

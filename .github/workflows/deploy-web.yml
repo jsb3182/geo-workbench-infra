@@ -1,6 +1,11 @@
 name: 웹과 API 배포
 on:
   workflow_dispatch:
+    inputs:
+      refresh_roads:
+        description: '공개 도로망을 새로 생성'
+        type: boolean
+        default: false
   schedule:
     - cron: '37 21 * * *'
   repository_dispatch:
@@ -73,8 +78,24 @@ jobs:
           set -euo pipefail
           python3 -m pip install --disable-pip-version-check -q --only-binary=:all: osmium==4.2.0
           python3 -m unittest discover -s tests -p test_roads.py -q
-          curl --fail --silent --show-error --location --max-time 680 --retry 1 -o "$RUNNER_TEMP/korea.osm.pbf" https://download.geofabrik.de/asia/south-korea-latest.osm.pbf
-          python3 scripts/roads.py "$RUNNER_TEMP/korea.osm.pbf" web/dist/roads
+          # 동일한 공개 그래프를 다시 배포할 때는 운영 자산을 해시로 검증해 재사용한다.
+          root=https://geo-workbench-33r.pages.dev/roads
+          target=web/dist/roads
+          mkdir -p "$target"
+          reuse() {
+            for name in index.json 0.bin 1.bin 2.bin; do
+              curl -fsSL --retry 2 --max-time 45 "$root/$name" -o "$target/$name" || return 1
+            done
+            sha=$(cat "$target"/{0,1,2}.bin | sha256sum | cut -d' ' -f1)
+            [[ "$sha" == ac474aa2ab7833b0055fb158de0dd76b61dfa9f4a25d9baf7c9f6ef3e5759641 ]] || return 1
+            jq -e --arg sha "$sha" '.sha256 == $sha and .parts == 3 and .nodes == 2961200 and .links == 6342324' "$target/index.json"
+          }
+          if [[ "${{ inputs.refresh_roads }}" != true ]] && reuse; then
+            echo '운영 도로망 검증 완료'
+          else
+            curl --fail --silent --show-error --location --max-time 750 --retry 1 -o "$RUNNER_TEMP/korea.osm.pbf" https://download.geofabrik.de/asia/south-korea-latest.osm.pbf
+            python3 scripts/roads.py "$RUNNER_TEMP/korea.osm.pbf" web/dist/roads
+          fi
           jq -e '.nodes > 100000 and .links > 100000 and .parts <= 12' web/dist/roads/index.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: steps.web.outputs.revision != ''
@@ -127,6 +148,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$ITS_API_KEY" =~ ^[0-9a-fA-F]{32}$ ]]
+          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/geo-workbench"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api" | jq '.result.deployment_configs.production | {compatibility_date,compatibility_flags,always_use_latest_compatibility_date}'
           printf '%s' "$ITS_API_KEY" | npx --yes wrangler@4 pages secret put ITS_API_KEY --project-name geo-workbench
       - name: Cloudflare Pages에 게시
         uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
