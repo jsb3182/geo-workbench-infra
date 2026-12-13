@@ -7,7 +7,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '37 2,8,14,20 * * *'
+    - cron: '37 21 * * *'
   repository_dispatch:
     types: [deploy-web]
   push:
@@ -38,6 +38,10 @@ jobs:
         id: web
         run: |
           sha=$(git -C web rev-parse HEAD)
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            previous=$(curl -fsS --max-time 15 https://geo-workbench-33r.pages.dev/revision.txt || true)
+            if [[ "$previous" == "$sha" ]]; then exit 0; fi
+          fi
           echo "revision=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         if: steps.web.outputs.revision != ''
@@ -47,7 +51,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: 등록 주소와 지도 설정의 접근 범위 검사
         if: steps.web.outputs.revision != ''
-        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/traffic.test.mjs tests/map-layers.test.mjs tests/traffic-db.test.mjs tests/snapshot.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs
+        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/traffic.test.mjs tests/map-layers.test.mjs tests/traffic-db.test.mjs tests/transfer.test.mjs tests/snapshot.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs
       - working-directory: web
         if: steps.web.outputs.revision != ''
         run: |
@@ -146,25 +150,43 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: 마지막 정상 교통 DB 복원
-        uses: actions/cache/restore@v5
-        with:
-          path: traffic.sqlite
-          key: traffic-db-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            traffic-db-v1-
-      - name: ITS 정기 수집 및 SQLite 적재
+      - name: 국내 수집본 인증 및 SQLite 복원
         env:
           ITS_API_KEY: ${{ secrets.ITS_API_KEY }}
-        id: collect
-        run: node --disable-warning=ExperimentalWarning scripts/refresh-traffic.mjs traffic.sqlite dist/traffic-data
-      - name: 다음 회차를 위한 공개 필드 DB 보존
-        if: steps.collect.outcome == 'success'
-        uses: actions/cache/save@v5
-        with:
-          path: traffic.sqlite
-          key: traffic-db-v1-${{ github.run_id }}-${{ github.run_attempt }}
-
+          ITS_PARTS: ${{ secrets.ITS_PARTS }}
+          ITS_DATA_00: ${{ secrets.ITS_DATA_00 }}
+          ITS_DATA_01: ${{ secrets.ITS_DATA_01 }}
+          ITS_DATA_02: ${{ secrets.ITS_DATA_02 }}
+          ITS_DATA_03: ${{ secrets.ITS_DATA_03 }}
+          ITS_DATA_04: ${{ secrets.ITS_DATA_04 }}
+          ITS_DATA_05: ${{ secrets.ITS_DATA_05 }}
+          ITS_DATA_06: ${{ secrets.ITS_DATA_06 }}
+          ITS_DATA_07: ${{ secrets.ITS_DATA_07 }}
+          ITS_DATA_08: ${{ secrets.ITS_DATA_08 }}
+          ITS_DATA_09: ${{ secrets.ITS_DATA_09 }}
+          ITS_DATA_10: ${{ secrets.ITS_DATA_10 }}
+          ITS_DATA_11: ${{ secrets.ITS_DATA_11 }}
+          ITS_DATA_12: ${{ secrets.ITS_DATA_12 }}
+          ITS_DATA_13: ${{ secrets.ITS_DATA_13 }}
+          ITS_DATA_14: ${{ secrets.ITS_DATA_14 }}
+          ITS_DATA_15: ${{ secrets.ITS_DATA_15 }}
+          ITS_DATA_16: ${{ secrets.ITS_DATA_16 }}
+          ITS_DATA_17: ${{ secrets.ITS_DATA_17 }}
+          ITS_DATA_18: ${{ secrets.ITS_DATA_18 }}
+          ITS_DATA_19: ${{ secrets.ITS_DATA_19 }}
+          ITS_DATA_20: ${{ secrets.ITS_DATA_20 }}
+          ITS_DATA_21: ${{ secrets.ITS_DATA_21 }}
+          ITS_DATA_22: ${{ secrets.ITS_DATA_22 }}
+          ITS_DATA_23: ${{ secrets.ITS_DATA_23 }}
+          ITS_DATA_24: ${{ secrets.ITS_DATA_24 }}
+          ITS_DATA_25: ${{ secrets.ITS_DATA_25 }}
+          ITS_DATA_26: ${{ secrets.ITS_DATA_26 }}
+          ITS_DATA_27: ${{ secrets.ITS_DATA_27 }}
+          ITS_DATA_28: ${{ secrets.ITS_DATA_28 }}
+          ITS_DATA_29: ${{ secrets.ITS_DATA_29 }}
+          ITS_DATA_30: ${{ secrets.ITS_DATA_30 }}
+          ITS_DATA_31: ${{ secrets.ITS_DATA_31 }}
+        run: node --disable-warning=ExperimentalWarning scripts/receive-traffic.mjs traffic.sqlite dist/traffic-data
       - name: Cloudflare Pages에 게시
         uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
         with:

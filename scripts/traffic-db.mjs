@@ -6,7 +6,7 @@ import {collect} from './collect-its.mjs'
 export {zones,sections,collect}
 
 const hour=3600000
-const jobs=[
+export const jobs=[
   ...['event','safe','camera'].map(layer=>({layer,id:layer,period:6})),
   ...Object.keys(zones).map(code=>({layer:'flow',code,id:'flow-'+code,period:24})),
   ...sections.map(code=>({layer:'forecast',code,id:'forecast-'+code,period:144}))
@@ -31,7 +31,7 @@ export function openStore(path){
   if(db.prepare('PRAGMA quick_check').get().quick_check!=='ok')throw Error('적재 DB 무결성 오류')
   return db
 }
-function valid(job,data){
+export function valid(job,data){
   if(job.layer==='forecast')return /^\d{8}$/.test(data?.date)&&/^(?:[01]\d|2[0-3])$/.test(data.hour)
     &&[data.main,data.detour].every(n=>n===null||Number.isFinite(n)&&n>=0&&n<=250)
   if(!Array.isArray(data?.items))return false

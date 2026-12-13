@@ -1,9 +1,7 @@
 name: 교통 수집망 연결 검증
 on:
   workflow_dispatch:
-  push:
-    branches: [develop]
-    paths: [.github/workflows/check-traffic.yml]
+  # 국내망과의 연결 문제를 재현해야 할 때만 수동으로 실행한다.
 permissions: {}
 jobs:
   transport:
