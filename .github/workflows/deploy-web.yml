@@ -51,7 +51,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: 등록 주소와 지도 설정의 접근 범위 검사
         if: steps.web.outputs.revision != ''
-        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/traffic.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs
+        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/traffic.test.mjs tests/map-layers.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs
       - working-directory: web
         if: steps.web.outputs.revision != ''
         run: |
@@ -59,7 +59,7 @@ jobs:
           npm run build -- --logLevel error
           [[ -f dist/index.html && -f dist/_headers && ! -e dist/_worker.js && ! -e dist/functions ]]
           git rev-parse HEAD > dist/revision.txt
-          echo '{"version":1,"include":["/map-config","/traffic"],"exclude":[]}' > dist/_routes.json
+          echo '{"version":1,"include":["/map-config","/traffic","/map-layers"],"exclude":[]}' > dist/_routes.json
           if [[ "$VITE_DEMO" == true ]]; then
             ./node_modules/.bin/vite preview --host 127.0.0.1 --port 5194 --strictPort &
             server=$!
