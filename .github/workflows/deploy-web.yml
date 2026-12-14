@@ -12,7 +12,7 @@ on:
     types: [deploy-web]
   push:
     branches: [main]
-    paths: [.github/workflows/deploy-web.yml, compose.yaml]
+    paths: [.github/workflows/deploy-web.yml, .github/workflows/check-postgis.yml, scripts/check-web-bundle.mjs, scripts/check-public.mjs, compose.yaml]
 permissions:
   contents: read
 concurrency:
@@ -25,10 +25,13 @@ jobs:
     timeout-minutes: 32
     outputs:
       revision: ${{ steps.web.outputs.revision }}
+      artifact_id: ${{ steps.bundle.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: docker compose --profile tunnel config --quiet
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: jsb3182/geo-workbench-web
           path: web
@@ -43,7 +46,7 @@ jobs:
             if [[ "$previous" == "$sha" ]]; then exit 0; fi
           fi
           echo "revision=$sha" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.web.outputs.revision != ''
         with:
           node-version: 24
@@ -51,26 +54,29 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: 등록 주소와 지도 설정의 접근 범위 검사
         if: steps.web.outputs.revision != ''
-        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/traffic.test.mjs tests/map-layers.test.mjs tests/traffic-db.test.mjs tests/transfer.test.mjs tests/snapshot.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs tests/check-public.test.mjs
-      - working-directory: web
+        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/traffic.test.mjs tests/map-layers.test.mjs tests/traffic-db.test.mjs tests/transfer.test.mjs tests/snapshot.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs tests/check-public.test.mjs tests/web-bundle.test.mjs
+      - name: 웹 의존성 잠금 파일로 설치
         if: steps.web.outputs.revision != ''
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build -- --logLevel error
-          [[ -f dist/index.html && -f dist/_headers && ! -e dist/_worker.js && ! -e dist/functions ]]
-          git rev-parse HEAD > dist/revision.txt
-          echo '{"version":1,"include":["/map-config","/traffic","/map-layers","/traffic-data/*"],"exclude":[]}' > dist/_routes.json
-          if [[ "$VITE_DEMO" == true ]]; then
-            ./node_modules/.bin/vite preview --host 127.0.0.1 --port 5194 --strictPort &
-            server=$!
-            trap 'kill "$server" || true' EXIT
-            curl -fsS --retry 5 --retry-connrefused --retry-delay 1 http://127.0.0.1:5194/ -o /dev/null
-            TEST_DEMO=1 TEST_URL=http://127.0.0.1:5194/ npm test
-          fi
+        working-directory: web
+        run: npm ci --no-audit --no-fund
+      - name: 웹 타입 검사와 공개판 빌드
+        if: steps.web.outputs.revision != ''
+        working-directory: web
         env:
           VITE_DEMO: ${{ vars.API_COUNTRY == 'KR' && vars.API_URL != '' && 'no' || 'true' }}
           VITE_API_URL: ${{ vars.API_URL }}
           VITE_API_COUNTRY: ${{ vars.API_COUNTRY }}
+        run: npm run build -- --logLevel error
+      - name: 공개판 Chrome 회귀 시험
+        if: steps.web.outputs.revision != '' && !(vars.API_COUNTRY == 'KR' && vars.API_URL != '')
+        working-directory: web
+        run: |
+          set -euo pipefail
+          ./node_modules/.bin/vite preview --host 127.0.0.1 --port 5194 --strictPort &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl -fsS --retry 5 --retry-connrefused --retry-delay 1 http://127.0.0.1:5194/ -o /dev/null
+          TEST_DEMO=1 TEST_URL=http://127.0.0.1:5194/ npm test
       - name: 한국 공개 도로망 검사와 생성
         if: steps.web.outputs.revision != ''
         timeout-minutes: 19
@@ -97,11 +103,19 @@ jobs:
             python3 scripts/roads.py "$RUNNER_TEMP/korea.osm.pbf" web/dist/roads
           fi
           jq -e '.nodes > 100000 and .links > 100000 and .parts <= 12' web/dist/roads/index.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - name: 공개 파일과 함수 경로 검사 및 버전 기록
+        if: steps.web.outputs.revision != ''
+        env:
+          REVISION: ${{ steps.web.outputs.revision }}
+        run: node scripts/check-web-bundle.mjs web/dist --prepare
+      - name: 검증한 웹 파일 업로드
+        id: bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.web.outputs.revision != ''
         with:
-          name: web
+          name: web-${{ github.run_attempt }}
           path: web/dist
+          if-no-files-found: error
           retention-days: 3
   postgis:
     if: needs.verify.outputs.revision != ''
@@ -109,21 +123,41 @@ jobs:
     uses: ./.github/workflows/check-postgis.yml
   publish:
     needs: [verify, postgis]
-    if: vars.ENABLE_DEPLOY == 'true' && needs.verify.outputs.revision != ''
+    if: github.ref == 'refs/heads/main' && vars.ENABLE_DEPLOY == 'true' && needs.verify.outputs.revision != ''
     timeout-minutes: 18
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: |
             functions
             scripts
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - name: 게시 파일 식별자와 웹 메인 최신 여부 확인
+        env:
+          ARTIFACT_ID: ${{ needs.verify.outputs.artifact_id }}
+          REVISION: ${{ needs.verify.outputs.revision }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]] || { echo '::error::웹 파일 식별자 누락'; exit 1; }
+          latest=$(gh api repos/jsb3182/geo-workbench-web/commits/main --jq .sha)
+          [[ "$latest" == "$REVISION" ]] || { echo '::error::검증 중 웹 메인 변경 · 최신 버전으로 새 배포를 실행하세요.'; exit 1; }
+      - name: 검증한 파일 한 건만 무결성 확인 후 복원
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: web
+          artifact-ids: ${{ needs.verify.outputs.artifact_id }}
+          digest-mismatch: error
+          merge-multiple: true
           path: dist
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: 비밀값 사용 전 내려받은 버전과 정적 파일 재검사
+        env:
+          REVISION: ${{ needs.verify.outputs.revision }}
+        run: node scripts/check-web-bundle.mjs dist
       - name: 교통예측 구간 메뉴 구성
         env:
           ITS_SECTION_LABELS: ${{ vars.ITS_SECTION_LABELS }}
@@ -151,9 +185,6 @@ jobs:
             [[ "$API_URL" == https://*/api ]]
             curl -fsS --retry 5 --retry-all-errors --max-time 30 "$API_URL/health" | jq -e '.database == true'
           fi
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
       - name: 고정 버전 교통 DB 드라이버 설치
         run: npm ci --prefix scripts --ignore-scripts --no-fund --no-audit
       - name: 국내 수집본 인증 및 서울 PostGIS 적재 확인

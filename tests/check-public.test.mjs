@@ -1,6 +1,30 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {checkHeaders,checkGuide} from '../scripts/check-public.mjs'
+import {checkHeaders,checkGuide,getPublic} from '../scripts/check-public.mjs'
+
+test('외부 조회는 일시적인 연결 오류만 재시도하며 차단 응답과 이동은 그대로 검사한다',async()=>{
+  let tls=0
+  await assert.rejects(getPublic('https://example.test/',async()=>{
+    tls++
+    throw new Error('인증서 오류',{cause:{code:'CERT_HAS_EXPIRED'}})
+  },0),/인증서 오류/)
+  assert.equal(tls,1)
+  const pending=[new DOMException('','TimeoutError'),new Response(null,{status:503}),new Response(null,{status:200})]
+  const request=async(url,init)=>{
+    assert.equal(init.redirect,'manual')
+    assert.equal(init.credentials,'omit')
+    const step=pending.shift()
+    if(step instanceof Error)throw step
+    return step
+  }
+  assert.equal((await getPublic('https://example.test/',request,0)).status,200)
+  for(const status of [301,403,404,500]){
+    let count=0
+    const response=await getPublic('https://example.test/',async()=>{count++;return new Response(null,{status})},0)
+    assert.equal(response.status,status)
+    assert.equal(count,status===500?3:1)
+  }
+})
 
 const headers={
   'content-security-policy':"frame-ancestors 'self'; object-src 'none'; base-uri 'none', script-src 'self' 'wasm-unsafe-eval' https://api.vworld.kr/req/; script-src-attr 'none'",

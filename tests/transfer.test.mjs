@@ -1,8 +1,22 @@
 import {test} from 'node:test'
+import {spawnSync} from 'node:child_process'
+import {fileURLToPath} from 'node:url'
 import assert from 'node:assert/strict'
 import {openStore} from '../scripts/traffic-db.mjs'
 import {seal,unseal,restore,packetFrom} from '../scripts/transfer.mjs'
 const key=crypto.randomUUID().replaceAll('-','')
+test('교통 수신 실패 단계만 남기고 전송 내용과 키는 기록하지 않는다',()=>{
+  const path=fileURLToPath(new URL('../scripts/receive-traffic.mjs',import.meta.url))
+  for(const [part,step] of [['시험용_손상된_전송본','전송본 인증'],[seal({records:[]},key),'전송 자료 형식']]){
+    const result=spawnSync(process.execPath,['--disable-warning=ExperimentalWarning',path],{
+      encoding:'utf8',env:{ITS_API_KEY:key,ITS_PARTS:'1',ITS_DATA_00:part}
+    })
+    assert.equal(result.status,1)
+    assert.ok(result.stderr.includes(step))
+    for(const value of [part,key])assert.ok(!(result.stdout+result.stderr).includes(value))
+  }
+})
+
 const at=Date.now()
 const rows={records:[{id:'event',at,body:'{"items":[]}'}],stats:[]}
 test('전송본 위변조, 다른 키, 조각 누락을 모두 차단',()=>{
