@@ -12,6 +12,17 @@ scripts/search-files.mjs가 파일명을 검사하고 정적 배포 루트에 �
 
 [사이트맵](https://geo-workbench-33r.pages.dev/sitemap.xml)은 작업실과 사용법만 포함한다. 주소·좌표·파일명·인증 경로는 수집 요청에서 제외한다. 새 문서나 변경한 문서만 [네이버 IndexNow](https://searchadvisor.naver.com/guide/indexnow-request)에 알린다. 요청 접수와 검색 결과 노출은 별도로 확인한다.
 
+## 배포 실패 확인과 재실행
+
+[운영 사이트](https://geo-workbench-33r.pages.dev/)와 [합성 데모](https://jsb3182.github.io/geo-workbench-web/)는 별개로 게시한다. 운영은 [웹과 API 배포](https://github.com/jsb3182/geo-workbench-infra/actions/workflows/deploy-web.yml), 합성 데모는 [웹 저장소의 Pages 작업](https://github.com/jsb3182/geo-workbench-web/actions/workflows/pages.yml)에서 확인한다. 오래된 실패가 보이면 먼저 실패한 실행의 시각과 이후 성공한 실행을 비교한다.
+
+1. 운영 배포의 **웹 의존성 잠금 파일로 설치**, **웹 타입 검사와 공개판 빌드**, **공개판 Chrome 회귀 시험**을 따로 확인한다. 브라우저 시험은 합성 공개판에서 실행한다. 시험이 실패하면 해당 화면을 재현하고 고친 뒤 다시 검증한다.
+2. 압축 전과 내려받은 직후에 웹 커밋, 정적 파일 형식, 함수 경로와 필수 보안 헤더를 확인한다. 게시 작업은 성공한 검증 작업에서 받은 파일 ID만 내려받고 해시가 다르면 중단한다. 웹 메인이 바뀌었거나 보관 기간 3일이 지났다면 최신 메인으로 새 실행을 시작한다.
+3. 교통 자료 오류는 전송본 인증, 자료 형식, 연결 설정, 서울 DB 저장·재조회, 공개 자료 생성 중 어느 단계에서 중단됐는지 확인한다. 오류 코드만으로 원인을 확정하지 않는다. 인증서 검증이나 DB 권한 검사를 생략하지 않는다. 전송본·키·SQL 인자·접속 문자열은 로그에 출력하지 않는다.
+4. 외부 점검이 실패한 경우 이미 게시됐을 수 있다. [운영 버전](https://geo-workbench-33r.pages.dev/revision.txt)이 웹 메인과 일치하는지 확인하고 `node scripts/check-public.mjs`로 공개 접속과 보안 헤더를 다시 검사한다. 일시적인 연결 오류와 일부 서버 오류만 최대 세 번 조회한다. TLS 인증서·접근 거부·정책 오류는 즉시 실패한다. 게시 자체를 반복하기 전에 이 결과를 확인한다.
+
+백엔드·지도·교통 비밀값은 공개 정적 파일에 넣지 않는다. 공식 액션은 [GitHub의 보안 지침](https://docs.github.com/en/actions/reference/security/secure-use)에 따라 전체 커밋 해시로 고정하고 검증용 체크아웃에 Git 인증 정보를 남기지 않는다.
+
 ## 배포 경계
 
 [공개 데모](https://geo-workbench-33r.pages.dev/)와 [GitHub Pages 예비 주소](https://jsb3182.github.io/geo-workbench-web/)는 예제 필지를 브라우저에서 처리한다. 운영 주소의 브이월드 2D·3D 지도와 단건 주소·장소명·필지·레이어 검색은 방문자 브라우저가 브이월드로 직접 요청한다. 브이월드와 연속지적도 원본 좌표를 해외 서버, 해외 GPU, 해외 프록시로 전송하지 않는다. [Render 리전](https://render.com/docs/regions)이나 Koyeb에서 국내 처리가 확인되지 않으면 실제 데이터 기능에 연결하지 않는다. [Render 무료 플랜](https://render.com/docs/free)은 15분 동안 요청이 없으면 중지될 수 있다. 무료 플랜에서 상시 가동을 보장하지 않는다.
