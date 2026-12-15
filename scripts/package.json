@@ -3,5 +3,8 @@
   "private": true,
   "dependencies": {
     "postgres": "3.4.11"
+  },
+  "devDependencies": {
+    "proj4": "2.23.0"
   }
 }
