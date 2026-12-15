@@ -3,10 +3,10 @@ import {spawnSync} from 'node:child_process'
 import {mkdtempSync,readFileSync,existsSync,readdirSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
-import {seal} from '../scripts/transfer.mjs'
+import {dump,seal,unseal} from '../scripts/transfer.mjs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {jobs,zones,writeRows} from '../scripts/traffic-db.mjs'
+import {jobs,zones,writeRows,openStore,runBatch} from '../scripts/traffic-db.mjs'
 import {openClient,checkBatch,connection,saveAndRead} from '../scripts/traffic-postgres.mjs'
 
 const time=Date.now()-60000
@@ -24,6 +24,19 @@ function batch(){
     stats:[...new Set(jobs.map(job=>job.layer))].map(layer=>({month:'2026-12',layer,calls:2}))
   }
 }
+test('기존 수집기에서 내보낸 전송본을 운영 PostGIS 형식으로 검증한다',async t=>{
+  const db=openStore(':memory:')
+  t.after(()=>db.close())
+  const result=await runBatch(db,time,sample)
+  assert.deepEqual(result,{saved:167,failed:0,limited:0})
+  const key=crypto.randomUUID().replaceAll('-','')
+  const received=unseal(seal(dump(db),key),key)
+  checkBatch(received)
+  assert.equal(received.records.length,167)
+  assert.equal(received.attempts.length,167)
+  assert.equal(received.stats.find(row=>row.layer==='camera').calls,2)
+})
+
 test('서울 세션 풀러와 전용 계정만 허용하며 연결 정보 일부 누락 시 중단',()=>{
   const host='aws-1-ap-northeast-2.pooler.supabase.com'
   const env={TRAFFIC_DB_CA:rootCertificates[0],TRAFFIC_POOL_HOST:host,SEOUL_HEALTH_PROJECT:'a'.repeat(20),TRAFFIC_DB_PASSWORD:crypto.randomUUID()}
@@ -117,6 +130,13 @@ test('PostGIS 재적재·구본·동일 시각 충돌·빈 레이어와 접근 �
   await assert.rejects(sql`create table traffic_private.forbidden(id int)`)
   const [rights]=await sql`select has_schema_privilege('anon','traffic_private','usage') as anon,
     has_schema_privilege('authenticated','traffic_private','usage') as auth,
+    has_schema_privilege('service_role','traffic_private','usage') as service,
     (select bool_and(relrowsecurity) from pg_class where relnamespace='traffic_private'::regnamespace and relkind='r') as rls`
-  assert.deepEqual({...rights},{anon:false,auth:false,rls:true})
+  assert.deepEqual({...rights},{anon:false,auth:false,service:false,rls:true})
+  const grants=await sql`select relname as name,
+    has_table_privilege(oid,'UPDATE') as editable,has_table_privilege(oid,'DELETE') as removable
+    from pg_class where relnamespace='traffic_private'::regnamespace and relkind='r' order by relname`
+  assert.deepEqual(grants.map(row=>[row.name,row.editable,row.removable]),[
+    ['attempt',true,false],['budget',true,false],['point',false,true],['snapshot',true,false]
+  ])
 })

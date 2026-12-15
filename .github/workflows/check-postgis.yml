@@ -2,8 +2,8 @@ name: 교통 PostGIS 통합 검증
 on:
   workflow_call:
   push:
-    branches: [develop]
-    paths: [scripts/**, tests/**, supabase/traffic.sql, .github/workflows/check-postgis.yml]
+    branches: [develop, 'refactor/**']
+    paths: [scripts/**, tests/**, supabase/functions/api/**, supabase/traffic.sql, .github/workflows/check-postgis.yml]
 permissions:
   contents: read
 jobs:
@@ -40,4 +40,4 @@ jobs:
           for i in 1 2; do psql -Xq -v ON_ERROR_STOP=1 -f supabase/traffic.sql; done
           printf "alter role geo_traffic_sync login password '%s';\n" "$TEST_TRAFFIC_PASS" | psql -Xq -v ON_ERROR_STOP=1
           unset POSTGRES_PASSWORD PGPASSWORD
-          node --disable-warning=ExperimentalWarning --test --test-reporter=dot tests/traffic-postgres.test.mjs
+          node --disable-warning=ExperimentalWarning --test --test-reporter=dot tests/database-boundaries.test.mjs tests/traffic-postgres.test.mjs

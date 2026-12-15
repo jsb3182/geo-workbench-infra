@@ -31,7 +31,7 @@ scripts/search-files.mjs가 파일명을 검사하고 정적 배포 루트에 �
 
 [공개 데모](https://geo-workbench-33r.pages.dev/)와 [GitHub Pages 예비 주소](https://jsb3182.github.io/geo-workbench-web/)는 예제 필지를 브라우저에서 처리한다. 운영 주소의 브이월드 2D·3D 지도와 단건 주소·장소명·필지·레이어 검색은 방문자 브라우저가 브이월드로 직접 요청한다. 브이월드와 연속지적도 원본 좌표를 해외 서버, 해외 GPU, 해외 프록시로 전송하지 않는다. [Render 리전](https://render.com/docs/regions)이나 Koyeb에서 국내 처리가 확인되지 않으면 실제 데이터 기능에 연결하지 않는다. [Render 무료 플랜](https://render.com/docs/free)은 15분 동안 요청이 없으면 중지될 수 있다. 무료 플랜에서 상시 가동을 보장하지 않는다.
 
-1. [Supabase 서울 리전](https://supabase.com/docs/guides/platform/regions)에서 ap-northeast-2를 선택하고 백엔드의 src/main/resources/postgis.sql을 적용한다. 테이블의 공개 REST 접근을 차단하고 서버 전용 DB 계정을 쓴다. DB_URL, DB_USER, DB_PASSWORD, WEB_ORIGIN, VWORLD_KEY는 서버에서만 설정한다.
+1. [Supabase 서울 리전](https://supabase.com/docs/guides/platform/regions)에서 ap-northeast-2를 선택하고 백엔드의 `src/main/resources/db/postgis.sql`을 적용한다. 테이블의 공개 REST 접근을 차단하고 서버 전용 DB 계정을 쓴다. DB_URL, DB_USER, DB_PASSWORD, WEB_ORIGIN, VWORLD_KEY는 서버에서만 설정한다.
 2. backend의 Dockerfile로 빌드하고 SPRING_PROFILES_ACTIVE=web으로 실행한다. 실제 서비스는 국내에서 API와 추론, 프록시, 로그 저장이 모두 처리되는지 먼저 확인한다. 해외 환경에서는 가상 데이터만 사용하고 실제 키나 DB를 연결하지 않는다. Render 배포 훅은 BACKEND_DEPLOY_HOOK에 등록할 수 있다.
 3. [Cloudflare Pages](https://developers.cloudflare.com/pages/get-started/direct-upload/)에 geo-workbench 프로젝트를 준비하고 이 저장소의 GitHub production 환경에 CLOUDFLARE_API_TOKEN과 CLOUDFLARE_ACCOUNT_ID를 비밀값으로 저장한다. 저장소 변수 ENABLE_DEPLOY=true로 게시를 활성화한다. API_COUNTRY=KR 및 API_URL(국내 HTTPS 주소 끝에 /api 포함)을 함께 지정한 경우에만 실서비스를 빌드한다. 설정이 없으면 정적 공개판을 빌드한다. 이때 실제 주소 파일 일괄 처리는 비활성화된다. deploy-web.yml은 수동, repository_dispatch, 설정 변경 시 실행한다. 예약 실행은 변경된 소스가 있으면 검증된 수집본과 함께 게시한다.
 4. [keepalive-supabase.yml](.github/workflows/keepalive-supabase.yml)은 3일 간격으로 국내 API의 /health 또는 서울 상태 함수의 응답에서 database를 확인한다. 공급자의 정책에 따른 중지는 별도다.
@@ -54,7 +54,7 @@ Cloudflare Pages 프로젝트의 Settings → Variables and secrets → Producti
 
 ## 서울 PostGIS 점검
 
-서울 프로젝트에 PostGIS를 설치한 후 [api 함수](supabase/functions/api/index.ts)를 Supabase의 [Edge Functions 편집기](https://supabase.com/docs/guides/functions/quickstart-dashboard)에 배포한다. 이 함수에만 JWT 인증을 해제한다. 테이블 Data API는 꺼 둔다. 프로젝트의 기본 SUPABASE_DB_URL을 사용하고 TLS 서버 인증서를 검증한다. 별도 인증 기관을 사용하는 환경에 한해 DB_ROOT_CERT에 신뢰할 루트 인증서를 지정한다.
+서울 프로젝트에 PostGIS를 설치한 후 [HTTP 처리](supabase/functions/api/index.ts)와 [DB 점검](supabase/functions/api/database.ts) 파일을 같은 `api` 함수 폴더에 두고 Supabase의 [Edge Functions 편집기](https://supabase.com/docs/guides/functions/quickstart-dashboard)에 함께 배포한다. 이 함수에만 JWT 인증을 해제한다. 테이블 Data API는 꺼 둔다. 프로젝트의 기본 SUPABASE_DB_URL을 사용하고 TLS 서버 인증서를 검증한다. 별도 인증 기관을 사용하는 환경에 한해 DB_ROOT_CERT에 신뢰할 루트 인증서를 지정한다.
 
 - GitHub 저장소 변수 SEOUL_HEALTH_PROJECT에는 서울 프로젝트 참조 ID만 지정한다. [GitHub Actions](https://github.com/jsb3182/geo-workbench-infra/actions/workflows/keepalive-supabase.yml)에서 수동 실행으로 확인한다. UTC 기준 날짜 차이를 계산해 3일마다 조회하며, 수동 실행은 즉시 조회한다.
 - GET /functions/v1/api/health는 [서울 호출 헤더](https://supabase.com/docs/guides/functions/regional-invocation) `x-region: ap-northeast-2`가 지정된 요청으로 확인한다. SQL은 SELECT 1과 PostGIS 설치 여부, geo_features 존재만 검사한다. 행 데이터나 DB 접속 정보를 응답에 포함하지 않는다. 실제 실행 위치가 서울 밖이면 DB에 접속하지 않는다.
@@ -97,7 +97,7 @@ Cloudflare Pages 프로젝트의 Settings → Variables and secrets → Producti
 국가교통정보센터의 공개 응답은 국내 수집 환경에서 정리한다. 공개 사이트는 마지막으로 게시된 결과를 읽으며 방문할 때 ITS에 요청하지 않는다. 수집 환경이 꺼져 있어도 기존 자료를 볼 수 있다.
 
 1. 국내 Windows PC에서 Node.js 24, PowerShell 7.3 이상, GitHub CLI와 이 프로젝트의 기존 암호화된 ITS 설정을 사용한다. [수집 스크립트](scripts/collect-traffic.ps1)를 실행하면 [수집기](scripts/collect-its.mjs)가 필요한 항목만 남기고 E 드라이브 데이터 저장소의 traffic.sqlite에 기록한다. 검수 파일, 개인 좌표, 주소 검색 및 모델 자료는 사용하지 않는다.
-2. [적재 코드](scripts/traffic-db.mjs)는 한국 시각 6시간 구간별로 돌발·주의운전·CCTV 메타데이터를 수집 대상으로 삼는다. 도심 24곳은 하루 한 번, 본선과 우회 예측 140구간은 6일 구간마다 한 번이다. 실행 간격에 따라 실제 시각은 달라진다. 영상은 저장하지 않는다.
+2. [수집 작업](scripts/traffic-db.mjs)은 한국 시각 6시간 구간별로 돌발·주의운전·CCTV 메타데이터를 수집 대상으로 삼는다. 도심 24곳은 하루 한 번, 본선과 우회 예측 140구간은 6일 구간마다 한 번이다. 실행 간격에 따라 실제 시각은 달라진다. 영상은 저장하지 않는다.
 3. traffic_snapshot은 항목별 최종 정상 결과와 수집 시각을 보관한다. 오류는 이전 값을 유지하고 비어 있는 정상 응답과 구분한다. traffic_attempt는 중복 실행을 억제하며 traffic_budget은 한국 시각 기준 월별 서비스당 최대 900건을 예약한다. 같은 키로 다른 곳에서 사용한 양은 별도다. DB를 새로 만들면 누계가 초기화되므로 원본 DB를 유지한다.
 4. [전송기](scripts/send-traffic.mjs)는 공개 필드와 수집 상태를 압축하고 임의 salt와 전용 HKDF 문맥으로 발급 키에서 파생한 키로 AES-256-GCM 인증 암호화한다. GitHub production 환경에서 ITS_PARTS와 ITS_DATA_00부터의 조각을 사용한다. 기존 ITS_API_KEY와 동일한 설정이 필요하다. 조각 쓰기가 끝나면 main의 deploy-web.yml을 실행한다. 원본 응답, API 키 및 SQLite 파일을 Git에 올리지 않는다.
 5. [배포 작업](scripts/receive-traffic.mjs)은 전송본 인증 후 167개 항목을 검증한다. 서울 PostGIS에 저장하고 다시 읽은 내용으로 권역별 JSON을 만들어 Pages에 배포한다. [읽기 전용 함수](scripts/read-traffic.mjs)는 등록 도메인과 요청 코드를 확인한다. /traffic-data/* 직접 접근을 차단한다. 자료 파일 배포에 실패하면 기존 공개본을 유지한다. 수집본을 다시 읽어도 ITS를 호출하지 않는다.
@@ -106,6 +106,8 @@ Cloudflare Pages 프로젝트의 Settings → Variables and secrets → Producti
 GitHub 실행기의 ITS 직접 연결은 2026-12-13에 세 운영체제에서 시간 초과가 발생했다. check-traffic.yml로 인증 없이 연결만 재점검할 수 있다. 배포 예약은 기존 자료의 재게시만 수행한다. 별도 국내 수집 실행이 있어야 자료가 갱신된다.
 
 ## 서울 Supabase 교통 DB 전환
+
+[DB 구성과 권한](scripts/db/README.md)에서 스키마, 관리 도구, 검증 순서와 각 계층의 접근 범위를 확인한다.
 
 전국 단위로 요청하는 돌발·주의운전·CCTV의 범위는 경도 124~132도, 위도 33~39도다. 응답에 없는 지점을 채우지 않는다. 소통은 전국 17개 시도에 걸친 도심 24곳에서 각각 중심 ±0.02도 안의 건수와 최대 8개 표본만 보관한다. 교통예측은 공식 140개 구간으로 한정하고 값이 없으면 null을 유지한다. 도심 및 구간에는 인위적인 점을 만들지 않는다.
 
