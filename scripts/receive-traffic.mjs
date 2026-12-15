@@ -1,5 +1,5 @@
-import {writeRows} from './traffic-db.mjs'
-import {packetFrom,unseal} from './transfer.mjs'
+import {writeRows} from './traffic-files.mjs'
+import {packetFrom,unseal} from './traffic-packet.mjs'
 import {checkBatch,openClient,connection,saveAndRead} from './traffic-postgres.mjs'
 import {createHash} from 'node:crypto'
 
