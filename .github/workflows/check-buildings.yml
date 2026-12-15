@@ -1,0 +1,33 @@
+name: 통합건물 캐시 합성 시험
+on:
+  push:
+    paths:
+      - ".github/workflows/check-buildings.yml"
+      - "scripts/*building*"
+      - "scripts/package*.json"
+      - "tests/*building*"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: npm ci --prefix scripts --include=dev --ignore-scripts --no-audit --no-fund
+      - name: 건물 범위와 캐시 적중 확인
+        run: node --test --test-reporter=dot tests/building-cache.test.mjs
+      - name: 로컬 실행기의 구문 확인
+        shell: pwsh
+        run: |
+          foreach ($file in Get-ChildItem scripts,tests -Filter '*building*.ps1') {
+            $errors=$null
+            $null=[Management.Automation.Language.Parser]::ParseFile($file.FullName,[ref]$null,[ref]$errors)
+            if($errors){throw "구문 확인 필요 $($file.Name)"}
+          }

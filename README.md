@@ -1,5 +1,9 @@
 # geo-workbench 운영 가이드
 
+## 국내 건물 캐시
+
+[GeoServer와 GeoWebCache로 통합건물 캐시 만들기](docs/building-cache.md)에서 자료 준비와 검증 순서를 확인한다. 3D 장면은 기기에서 열고 국내 원본과 타일은 Git, 해외 배포 서버, 공개 터널에 올리지 않는다.
+
 ## 공개판 점검
 
 게시 후 GitHub Actions에서 외부 사용자의 관점으로 대표 URL의 HTML과 robots.txt, sitemap.xml을 읽는다. 검색엔진의 실제 색인 여부는 별도다. Docker Compose는 host-gateway로 지정한 PC의 Ollama 기본 주소에만 HTTP 연결을 명시적으로 허용한다. 이 예외는 일반 웹 프로필에서 기본적으로 꺼져 있다.
