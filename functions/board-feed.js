@@ -50,6 +50,7 @@ export async function onRequest({request,env},http=fetch){
     request.headers.get('sec-fetch-site')!=='same-origin'||request.headers.get('referer')!==origin+'/'||
     request.headers.get('x-map-client')!=='geo-workbench'||write&&request.headers.get('origin')!==origin)return answer(404)
   const gate=env?.BOARD_GATE,key=env?.BOARD_PUBLISHABLE
+  if(!write&&!gate&&!key)return answer(200,{readonly:true})
   if(!/^[0-9a-f]{64}$/.test(gate)||!/^sb_publishable_[\w-]{10,200}$/.test(key))return answer(503)
   const saved=request.headers.get('cookie')?.split(';').map(s=>s.trim()).find(k=>k.startsWith(cookie+'='))?.slice(cookie.length+1)
   const known=/^[a-f0-9]{64}$/.test(saved)

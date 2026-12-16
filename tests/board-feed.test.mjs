@@ -54,7 +54,9 @@ test('공개 읽기에서만 보안 쿠키를 발급하고 작성 키나 DB 내�
 
 test('인증 정보 누락·관리자 위조·과대 입력·버전 누락을 접속 전에 거부한다',async()=>{
   let calls=0
-  for(const [ctx,status] of [[{...req(),env:{}},503],[write(draft,{cookie:''}),403],[write(draft,{'content-type':'text/plain'}),400],
+  const pending=await onRequest({...req(),env:{}},()=>calls++)
+  assert.deepEqual(await pending.json(),{readonly:true})
+  for(const [ctx,status] of [[{...write(draft),env:{}},503],[{...req(),env:{BOARD_GATE:env.BOARD_GATE}},503],[write(draft,{cookie:''}),403],[write(draft,{'content-type':'text/plain'}),400],
     [write({...draft,mine:true}),400],[write({...draft,admin:true}),400],[write({...draft,id:1}),400],
     [write({...draft,body:' '}),400],[write({...draft,body:'가'.repeat(2001)}),400],[write({...draft,title:'x'.repeat(20000)}),400]]){
     assert.equal((await onRequest(ctx,()=>calls++)).status,status)
