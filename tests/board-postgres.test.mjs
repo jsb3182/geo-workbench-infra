@@ -30,8 +30,24 @@ test('비공개 게시판의 역할·입력·한도·동시 수정 검증',{skip
 
   const call=(who=null,data={},secret=gate)=>sql.begin(async tx=>{
     await tx`set local role anon`
-    const [r]=await tx`select public.gw_board(${secret}::text,${who}::text,${tx.json(data)}::jsonb) as result`
+    const [r]=await tx`select board_api.gw_board(${secret}::text,${who}::text,${tx.json(data)}::jsonb) as result`
     return r.result
+  })
+  await t.test('기존 공개 함수는 전용 스키마로 이동하며 다른 테이블을 노출하지 않는다',async()=>{
+    await sql`alter function board_api.gw_board(text,text,jsonb) set schema public`
+    await sql`grant all on schema board_api to authenticated,service_role`
+    await applyScript(migration)
+    const [info]=await sql`select to_regprocedure('public.gw_board(text,text,jsonb)') is null as moved,
+      (select count(*)::int from pg_class where relnamespace='board_api'::regnamespace) as relations,
+      (select count(*)::int from pg_proc where pronamespace='board_api'::regnamespace) as functions`
+    assert.deepEqual([info.moved,info.relations,info.functions],[true,0,1])
+    const access=await sql`select rolname as name,has_schema_privilege(rolname,'board_api','usage') as usage,
+      has_schema_privilege(rolname,'board_api','create') as can_create
+      from pg_roles where rolname in ('anon','authenticated','service_role') order by rolname`
+    assert.deepEqual(access.map(r=>[r.name,r.usage,r.can_create]),[
+      ['anon',true,false],['authenticated',false,false],['service_role',false,false]
+    ])
+    assert.deepEqual(await call(),{error:'forbidden'})
   })
   await t.test('초기 설정 누락·잘못된 게이트는 비공개이며 재적용 후에도 권한을 유지',async()=>{
     assert.deepEqual(await call(),{error:'forbidden'})
@@ -40,16 +56,16 @@ test('비공개 게시판의 역할·입력·한도·동시 수정 검증',{skip
     await sql`insert into board_private.admins(owner_hash) values (${admin})`
     await sql`grant usage on schema board_private to authenticated`
     await sql`grant select on board_private.posts to authenticated`
-    await sql`grant execute on function public.gw_board(text,text,jsonb) to authenticated`
+    await sql`grant execute on function board_api.gw_board(text,text,jsonb) to authenticated`
     await applyScript(migration)
     for(const key of [null,'',token(),'A'.repeat(64)]){
       assert.deepEqual(await call(null,{},key),{error:'forbidden'})
       assert.deepEqual(await call(admin,notice,key),{error:'forbidden'})
     }
-    const [proc]=await sql`select prosecdef,proconfig from pg_proc where oid='public.gw_board(text,text,jsonb)'::regprocedure`
+    const [proc]=await sql`select prosecdef,proconfig from pg_proc where oid='board_api.gw_board(text,text,jsonb)'::regprocedure`
     assert.ok(proc.prosecdef&&proc.proconfig.includes('search_path=""'))
     const roles=await sql`select rolname as name,has_schema_privilege(rolname,'board_private','usage') as usage,
-      has_function_privilege(rolname,'public.gw_board(text,text,jsonb)','execute') as rpc,
+      has_function_privilege(rolname,'board_api.gw_board(text,text,jsonb)','execute') as rpc,
       (select bool_and(relrowsecurity and not has_table_privilege(rolname,oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE'))
         from pg_class where relnamespace='board_private'::regnamespace and relkind='r') as locked
       from pg_roles where rolname in ('anon','authenticated','service_role') order by rolname`
