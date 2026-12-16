@@ -44,16 +44,60 @@ export function reserveJobs(db,at){
   return {queue,limited}
 }
 
+// 기관 응답의 순번은 매번 달라진다. 남아 있는 기존 칸을 속성·명칭·좌표 순으로 맞춘다.
+function alignPoints(layer,previous,items){
+  const slots=new Array(items.length),used=new Uint8Array(items.length)
+  const limit=Math.min(previous.length,items.length)
+  let matched=0
+  for(const key of [
+    p=>JSON.stringify([p.x,p.y,p.name,p.kind,p.detail,p.blocked,p.url]),
+    p=>JSON.stringify([p.x,p.y,p.name]),
+    p=>JSON.stringify([p.x,p.y])
+  ]){
+    if(matched===limit)break
+    const positions=new Map()
+    for(let i=limit-1;i>=0;i--){
+      if(slots[i])continue
+      const k=key(previous[i])
+      if(!positions.has(k))positions.set(k,[])
+      positions.get(k).push(i)
+    }
+    for(let i=0;i<items.length;i++){
+      if(used[i])continue
+      const pos=positions.get(key(items[i]))?.pop()
+      if(pos===undefined)continue
+      slots[pos]=items[i]
+      used[i]=1
+      matched++
+    }
+  }
+  let next=0
+  for(let i=0;i<slots.length;i++){
+    if(!slots[i]){
+      while(used[next])next++
+      slots[i]=items[next++]
+    }
+    slots[i]={...slots[i],id:layer+':'+i}
+  }
+  return slots
+}
+
 // 쓰기 트랜잭션 안에서만 사용한다. 시각은 마지막 성공을 뜻하며 JSON 키 순서는 변경이 아니다.
 function snapshotWriter(db){
   const current=db.prepare('SELECT at,body FROM traffic_snapshot WHERE id=?')
   const touch=db.prepare('UPDATE traffic_snapshot SET at=? WHERE id=?')
   const save=db.prepare(`INSERT INTO traffic_snapshot VALUES(?,?,?)
     ON CONFLICT(id) DO UPDATE SET at=excluded.at,body=excluded.body`)
-  return (id,at,body)=>{
+  return (id,at,body,fresh)=>{
     const prior=current.get(id)
     if(prior&&prior.at>=at)return
-    if(prior&&(prior.body===body||isDeepStrictEqual(JSON.parse(prior.body),JSON.parse(body))))touch.run(at,id)
+    if(prior?.body===body)return touch.run(at,id)
+    const previous=prior&&JSON.parse(prior.body)
+    if(fresh&&['event','safe','camera'].includes(id)){
+      const items=alignPoints(id,previous?.items??[],fresh.items)
+      body=JSON.stringify({...fresh,items})
+    }
+    if(prior&&(prior.body===body||isDeepStrictEqual(previous,JSON.parse(body))))touch.run(at,id)
     else save.run(id,at,body)
   }
 }
@@ -65,7 +109,7 @@ export function resultWriter(db){
     db.exec('BEGIN IMMEDIATE')
     try{
       const applied=done.run(id,at).changes
-      if(applied)save(id,at,JSON.stringify(data))
+      if(applied)save(id,at,JSON.stringify(data),data)
       db.exec('COMMIT')
       return applied
     }catch(error){db.exec('ROLLBACK');throw error}

@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {openStore,runBatch,exportRows,collect,slot,sections,zones} from '../scripts/traffic-db.mjs'
+import {restore} from '../scripts/db/sqlite.mjs'
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -122,4 +123,41 @@ test('내용이 같으면 성공 시각만 갱신하며 달라진 본문만 쓰�
   assert.equal(published.at,next)
   assert.equal(published.previous,true)
   assert.equal(published.items.length,1)
+})
+
+test('대량의 교통 지점이 역순으로 와도 같은 좌표와 중복 위치의 속성 순서를 유지한다',async t=>{
+  const db=openStore(':memory:')
+  t.after(()=>db.close())
+  const rows=Array.from({length:4096},(_,i)=>({name:'지점'+i,x:125+i/1000,y:37}))
+  rows[1]={...rows[0],name:'다른 지점'}
+  rows[2]={...rows[0],detail:'다른 정보'}
+  const fetchRows=list=>job=>['event','safe','camera'].includes(job.id)?
+    {items:list.map((p,i)=>({...p,kind:job.id==='event'?'work':job.id,id:job.id+':'+i}))}:load(job)
+  const read=id=>JSON.parse(db.prepare('select body from traffic_snapshot where id=?').get(id).body).items
+  await runBatch(db,now,fetchRows(rows))
+  db.exec(`create temp table rewrites(id text);
+    create temp trigger track_points after update of body on traffic_snapshot
+    begin insert into rewrites values(new.id); end`)
+  await runBatch(db,now+21600000,fetchRows(rows.toReversed()))
+  assert.equal(db.prepare('select count(*) n from rewrites').get().n,0)
+  const changed=rows.toReversed().map(p=>({...p}))
+  changed.at(-2).detail='설명 변경'
+  const extra={name:'추가',x:126,y:36}
+  await runBatch(db,now+43200000,fetchRows([extra,...changed]))
+  for(const layer of ['event','safe','camera']){
+    const values=read(layer)
+    assert.equal(values.length,4097)
+    assert.equal(values[1].detail,'설명 변경')
+    assert.equal(values[2].detail,'다른 정보')
+    assert.equal(values.at(-1).name,'추가')
+    assert.ok(values.every((p,i)=>p.id===layer+':'+i))
+  }
+  await runBatch(db,now+64800000,fetchRows([extra,...rows.slice(3)]))
+  const compact=read('camera')
+  assert.equal(compact.length,4094)
+  assert.ok(compact.every((p,i)=>p.id==='camera:'+i&&(i<3||p.x===rows[i].x)))
+  assert.equal(new Set(compact.map(p=>p.name)).size,compact.length)
+  const restored=JSON.stringify({items:compact.toReversed().map((p,i)=>({...p,id:'camera:'+i}))})
+  restore(db,{records:[{id:'camera',at:now+86400000,body:restored}],stats:[]})
+  assert.equal(db.prepare("select body from traffic_snapshot where id='camera'").get().body,restored)
 })
