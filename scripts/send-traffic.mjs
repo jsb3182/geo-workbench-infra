@@ -1,18 +1,10 @@
 import {execFileSync} from 'node:child_process'
 import {readFileSync} from 'node:fs'
-import {unseal,restore} from './transfer.mjs'
-import {openStore,recordCount} from './db/sqlite.mjs'
+import {unseal,verifyTransfer} from './transfer.mjs'
 
 const packet=readFileSync(process.argv[2],'utf8').trim()
 const key=process.env.ITS_API_KEY?.trim()
-const data=unseal(packet,key)
-const db=openStore(':memory:')
-let count
-try{
-  restore(db,data)
-  count=recordCount(db)
-}finally{db.close()}
-if(count<100)throw Error('첫 수집본 완성 필요')
+const count=verifyTransfer(unseal(packet,key))
 const pieces=packet.match(/.{1,44000}/g)
 if(pieces.length>32)throw Error('암호화 전송 용량 초과')
 const repo='jsb3182/geo-workbench-infra'
