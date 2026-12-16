@@ -1,5 +1,6 @@
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
+import {isDeepStrictEqual} from 'node:util'
 import {jobs,valid} from '../traffic-model.mjs'
 
 const hour=3600000
@@ -18,16 +19,22 @@ export function reserveJobs(db,at){
   const kst=at+9*hour,month=new Date(kst).toISOString().slice(0,7)
   const take=db.prepare(`INSERT INTO traffic_budget(month,layer,calls) VALUES (?,?,?)
     ON CONFLICT(month,layer) DO UPDATE SET calls=calls+excluded.calls WHERE calls+excluded.calls<=900`)
-  const last=db.prepare('SELECT attempted,success FROM traffic_attempt WHERE id=?')
+  const last=db.prepare(`SELECT s.at,a.attempted,a.success FROM (SELECT ? AS id) j
+    LEFT JOIN traffic_snapshot s ON s.id=j.id LEFT JOIN traffic_attempt a ON a.id=j.id`)
+  const recover=db.prepare('INSERT INTO traffic_attempt VALUES(?,?,1)')
   const reserve=db.prepare('INSERT OR REPLACE INTO traffic_attempt VALUES(?,?,0)')
   let limited=0
   const queue=[]
   db.exec('BEGIN IMMEDIATE')
   try{
     for(const job of jobs){
-      const prior=last.get(job.id)
-      const interval=(prior?.success?job.period:6)*hour
-      if(prior&&Math.floor((prior.attempted+9*hour)/interval)>=Math.floor(kst/interval))continue
+      const {at:saved,attempted,success}=last.get(job.id)
+      // 이력만 사라졌다면 성공본에서 복구한다. 진행 중이거나 실패한 예약은 6시간 구간을 지킨다.
+      if(saved!==null&&attempted===null)recover.run(job.id,saved)
+      const interval=(success===0?6:job.period)*hour
+      const previous=success===0?attempted:saved
+      if(previous!==null&&Math.floor((previous+9*hour)/interval)>=Math.floor(kst/interval))continue
+      if(attempted!==null&&attempted>at)continue
       if(!take.run(month,job.layer,job.layer==='camera'?2:1).changes){limited++;continue}
       reserve.run(job.id,at)
       queue.push(job)
@@ -37,15 +44,28 @@ export function reserveJobs(db,at){
   return {queue,limited}
 }
 
-export function resultWriter(db){
+// 쓰기 트랜잭션 안에서만 사용한다. 시각은 마지막 성공을 뜻하며 JSON 키 순서는 변경이 아니다.
+function snapshotWriter(db){
+  const current=db.prepare('SELECT at,body FROM traffic_snapshot WHERE id=?')
+  const touch=db.prepare('UPDATE traffic_snapshot SET at=? WHERE id=?')
   const save=db.prepare(`INSERT INTO traffic_snapshot VALUES(?,?,?)
-    ON CONFLICT(id) DO UPDATE SET at=excluded.at,body=excluded.body WHERE excluded.at>traffic_snapshot.at`)
+    ON CONFLICT(id) DO UPDATE SET at=excluded.at,body=excluded.body`)
+  return (id,at,body)=>{
+    const prior=current.get(id)
+    if(prior&&prior.at>=at)return
+    if(prior&&(prior.body===body||isDeepStrictEqual(JSON.parse(prior.body),JSON.parse(body))))touch.run(at,id)
+    else save.run(id,at,body)
+  }
+}
+
+export function resultWriter(db){
+  const save=snapshotWriter(db)
   const done=db.prepare('UPDATE traffic_attempt SET success=1 WHERE id=? AND attempted=?')
   return (id,at,data)=>{
     db.exec('BEGIN IMMEDIATE')
     try{
       const applied=done.run(id,at).changes
-      if(applied)save.run(id,at,JSON.stringify(data))
+      if(applied)save(id,at,JSON.stringify(data))
       db.exec('COMMIT')
       return applied
     }catch(error){db.exec('ROLLBACK');throw error}
@@ -68,18 +88,17 @@ export function dump(db){
 }
 export function restore(db,{records,stats,attempts=[]}){
   const byId=new Map(jobs.map(job=>[job.id,job]))
-  const row=db.prepare(`INSERT INTO traffic_snapshot VALUES(?,?,?)
-    ON CONFLICT(id) DO UPDATE SET at=excluded.at,body=excluded.body WHERE excluded.at>traffic_snapshot.at`)
+  const save=snapshotWriter(db)
   const attempted=db.prepare(`INSERT INTO traffic_attempt VALUES(?,?,?)
     ON CONFLICT(id) DO UPDATE SET attempted=excluded.attempted,success=excluded.success WHERE excluded.attempted>traffic_attempt.attempted`)
   const budget=db.prepare(`INSERT INTO traffic_budget VALUES(?,?,?)
-    ON CONFLICT(month,layer) DO UPDATE SET calls=max(calls,excluded.calls)`)
+    ON CONFLICT(month,layer) DO UPDATE SET calls=excluded.calls WHERE excluded.calls>traffic_budget.calls`)
   db.exec('BEGIN IMMEDIATE')
   try{
     for(const r of records){
       const job=byId.get(r.id)
       if(!job||!Number.isSafeInteger(r.at)||r.at>Date.now()+300000||!valid(job,JSON.parse(r.body)))throw Error('저장본 오류')
-      row.run(r.id,r.at,r.body)
+      save(r.id,r.at,r.body)
       attempted.run(r.id,r.at,1)
     }
     for(const a of attempts){

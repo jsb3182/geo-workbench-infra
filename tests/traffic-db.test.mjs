@@ -80,3 +80,46 @@ test('반복 장애 시 월별 호출 예산을 넘지 않고 900번째까지만
   assert.equal(db.prepare("select calls from traffic_budget where layer='forecast'").get().calls,900)
   assert.equal(db.prepare('select count(*) n from traffic_snapshot').get().n,0)
 })
+test('성공 이력이 남은 누락본만 즉시 보충하고 유효한 자료의 누락 이력은 호출 없이 복구',async t=>{
+  const db=openStore(':memory:')
+  t.after(()=>db.close())
+  await runBatch(db,now,load)
+  db.exec(`delete from traffic_snapshot where id='camera';
+    delete from traffic_attempt where id='safe'`)
+  const requested=[]
+  await runBatch(db,now+1,async job=>{requested.push(job.id);return load(job)})
+  assert.deepEqual(requested,['camera'])
+  assert.equal(db.prepare("select at from traffic_snapshot where id='camera'").get().at,now+1)
+  assert.equal(db.prepare("select attempted from traffic_attempt where id='safe' and success=1").get().attempted,now)
+  assert.equal(db.prepare("select calls from traffic_budget where layer='camera'").get().calls,4)
+  db.exec("delete from traffic_snapshot where id='event'")
+  const fail=await runBatch(db,now+2,async()=>{throw Error('수집 실패')})
+  assert.equal(fail.failed,1)
+  assert.equal((await runBatch(db,now+3,load)).saved,0)
+  db.exec("delete from traffic_snapshot where id='camera';update traffic_budget set calls=899 where layer='camera'")
+  const capped=await runBatch(db,now+4,load)
+  assert.deepEqual(capped,{saved:0,failed:0,limited:1})
+})
+test('내용이 같으면 성공 시각만 갱신하며 달라진 본문만 쓰고 재시도 실패 시 마지막 성공본을 게시',async t=>{
+  const db=openStore(':memory:'),dir=mkdtempSync(join(tmpdir(),'traffic-refresh-'))
+  t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true})})
+  await runBatch(db,now,load)
+  db.exec(`create temp table rewritten(id text);
+    create temp trigger body_write after update of body on traffic_snapshot
+    begin insert into rewritten values(new.id); end`)
+  const next=now+6*3600000
+  await runBatch(db,next,async job=>{
+    const data=await load(job)
+    if(job.layer==='event')return {items:[]}
+    if(job.layer==='safe')return {items:data.items.map(p=>Object.fromEntries(Object.entries(p).reverse()))}
+    return data
+  })
+  assert.deepEqual(db.prepare('select id from rewritten').all().map(row=>row.id),['event'])
+  assert.equal(db.prepare("select at from traffic_snapshot where id='safe'").get().at,next)
+  await runBatch(db,next+6*3600000,async()=>{throw Error('수집 실패')})
+  exportRows(db,dir)
+  const published=JSON.parse(readFileSync(join(dir,'safe-159.json'),'utf8'))
+  assert.equal(published.at,next)
+  assert.equal(published.previous,true)
+  assert.equal(published.items.length,1)
+})
