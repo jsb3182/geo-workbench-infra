@@ -2,9 +2,8 @@
 
 ## 40단계 · 작업실 게시판과 수집본 갱신
 
-- [게시판](https://geo-workbench-33r.pages.dev/#board)은 공개 공지와 허브 GitHub 이슈를 구분한다. 최초 글과 댓글은 GitHub에 저장하며 별도 계정 DB는 만들지 않는다. 주소·좌표나 원본을 첨부하지 않는다.
-- [조회 함수](functions/board-feed.js)는 등록 사이트의 고정 경로에서만 [최근 업데이트한 이슈](https://docs.github.com/en/rest/issues/issues#list-repository-issues) 30개를 요청한다. 풀 리퀘스트는 제거한다. 제목·본문 일부·번호·상태·댓글 수·날짜만 반환한다. 본문은 최대 4,000자와 생략 표시로 제한한다.
-- 공개 목록은 처리 지역별로 5분 동안 재사용한다. 이전 [ETag로 변경 여부를 확인](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests-if-appropriate)할 수 있도록 캐시를 최대 1시간 유지한다. 5분 이후 조회에 실패하면 만료된 글은 표시하지 않는다. 공식 공지와 원문 링크는 계속 제공한다.
+- [게시판](https://geo-workbench-33r.pages.dev/#board)은 별도 [비공개 스키마](supabase/board.sql)를 사용한다. 교통 수집 계정은 게시판에 접근하지 않는다. 게시판 운영자는 공지사항을 작성·수정하며 일반 글은 같은 브라우저에서만 수정할 수 있다. 회원 개인정보나 암호는 수집하지 않는다.
+- [게시판 설정과 운영](docs/board.md)에서 SQL 적용 순서, 전용 비밀값, 권한과 장애 대처를 설명한다. [게시판 API](functions/board-feed.js)는 등록 사이트에서만 호출하며 URL, 쿠키, 요청 전문을 기록하지 않는다.
 - 교통은 [DB 계층](scripts/db/README.md)에서 신규·변경 자료만 반영한다. 수집 후 로컬 파일 교체와 전송 전에 전체 167개 항목을 검증하며, 동일 응답은 마지막 성공 시각만 갱신한다. 배포에서는 전체 자료의 일치 여부를 다시 확인한다. 지도와 챗봇은 수집본을 조건부 조회하고 수집 시각이나 실패 여부가 달라져도 새 응답을 받는다.
 
 ## 국내 건물 캐시
