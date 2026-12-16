@@ -34,8 +34,25 @@ alter table board_private.posts enable row level security;
 revoke all on all tables in schema board_private from public,anon,authenticated,service_role;
 revoke all on all sequences in schema board_private from public,anon,authenticated,service_role;
 
+-- Data API에는 전용 스키마 하나만 연결한다. 기존 함수는 권한과 식별자를 유지해 이동한다.
+create schema if not exists board_api;
+revoke all on schema board_api from public,anon,authenticated,service_role;
+do $isolate$
+begin
+  if (select nspowner<>current_user::regrole from pg_namespace where nspname='board_api')
+    or exists (select from pg_class where relnamespace='board_api'::regnamespace)
+    or exists (select from pg_proc where pronamespace='board_api'::regnamespace
+      and oid is distinct from to_regprocedure('board_api.gw_board(text,text,jsonb)'))
+  then raise exception '게시판 전용 스키마 확인 필요'; end if;
+  if to_regprocedure('public.gw_board(text,text,jsonb)') is not null then
+    alter function public.gw_board(text,text,jsonb) set schema board_api;
+  end if;
+end
+$isolate$;
+grant usage on schema board_api to anon;
+
 -- 서버에서 검증한 소유자 해시만 받는다. 게이트 설정 전에는 읽기도 허용하지 않는다.
-create or replace function public.gw_board(p_gate text,p_owner text,p_payload jsonb)
+create or replace function board_api.gw_board(p_gate text,p_owner text,p_payload jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare
   forbidden constant jsonb := '{"error":"forbidden"}';
@@ -118,7 +135,7 @@ begin
   return jsonb_build_object('items',items,'admin',is_admin);
 end
 $$;
-revoke all on function public.gw_board(text,text,jsonb) from public,anon,authenticated,service_role;
-grant execute on function public.gw_board(text,text,jsonb) to anon;
+revoke all on function board_api.gw_board(text,text,jsonb) from public,anon,authenticated,service_role;
+grant execute on function board_api.gw_board(text,text,jsonb) to anon;
 notify pgrst, 'reload schema';
 commit;

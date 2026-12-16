@@ -4,11 +4,18 @@
 
 게시판은 서울 Supabase 프로젝트에서 교통과 다른 비공개 스키마를 사용한다. 별도 유료 인스턴스나 회원 테이블은 필요 없다. 교통 DB의 사용자, 암호, 테이블과 권한은 사용하지 않는다.
 
-1. 프로젝트 관리자 권한으로 [전용 SQL](../supabase/board.sql)을 적용한다. 테이블과 시퀀스를 직접 노출하지 않는다. [공개 API 키](https://supabase.com/docs/guides/getting-started/api-keys)로 실행 가능한 유일한 게시판 함수는 `public.gw_board`다. [함수 실행 권한](https://supabase.com/docs/guides/database/functions)을 제한하고 서버 인증값이 없거나 맞지 않으면 호출을 거부한다.
+1. 프로젝트 관리자 권한으로 [전용 SQL](../supabase/board.sql)을 적용한다. 테이블과 시퀀스를 직접 노출하지 않는다. [공개 API 키](https://supabase.com/docs/guides/getting-started/api-keys)로 실행 가능한 유일한 게시판 함수는 `board_api.gw_board`다. [함수 실행 권한](https://supabase.com/docs/guides/database/functions)을 제한하고 서버 인증값이 없거나 맞지 않으면 호출을 거부한다.
 2. 새 무작위 32바이트를 소문자 16진수 64자로 만들고 이 문자열의 UTF-8 SHA-256 해시만 `board_private.config`의 `id=true` 행에 등록한다. 새로 발급할 때만 교체한다. 관리자 키와 비밀번호를 사용하지 않는다.
 3. [초기 안내](../supabase/board-notices.sql)를 적용한다. 공지가 이미 있으면 수정하거나 추가하지 않는다.
 4. GitHub 인프라 저장소의 production 환경에서 `BOARD_GATE`에는 2번의 원문을, `BOARD_PUBLISHABLE`에는 동일한 프로젝트의 sb_publishable_ 형식 키를 등록한다. [설정 스크립트](../scripts/configure-board.mjs)는 배포 시 [Cloudflare Pages의 운영 비밀값](https://developers.cloudflare.com/pages/functions/bindings/#secrets)으로 두 값만 전달한다. 프런트 빌드에서는 사용하지 않는다. 둘 다 없으면 이전 설정을 유지하며 하나만 있거나 등록에 실패하면 배포를 중단한다.
 5. 게시판을 열어 DB의 공지가 표시되는지 확인한다. 순수 정적 예제, 미설정 또는 읽기 장애 시에는 안내 공지만 제공하고 작성은 비활성화한다. 업무용 자료나 인증 정보는 예시로도 게시하지 않는다.
+
+## Data API 공개 범위
+
+이 프로젝트는 [Data API의 전용 스키마](https://supabase.com/docs/guides/api/using-custom-schemas)로 `board_api`만 지정한다. 이 스키마에는 테이블이 없고 함수 하나만 있다. 일반 방문자가 사용할 수 있는 DB 역할은 스키마 사용과 게시판 함수 실행만 허용한다. `board_private`, 교통 스키마와 `public`은 공개 목록에 넣지 않는다. 다른 API가 이미 연결된 프로젝트의 목록을 덮어쓰지 않는다.
+
+- Data API를 끈 프로젝트에서는 [스키마 캐시 오류](https://supabase.com/kb/troubleshooting/schema-pg_pgrst_no_exposed_schemas-does-not-exist)가 발생할 수 있다. 먼저 SQL로 전용 스키마와 권한을 점검한다. 활성화 전에 [PostgREST의 허용 스키마](https://supabase.com/kb/troubleshooting/pgrst106-the-schema-must-be-one-of-the-following-error-when-querying-an-exposed-schema)를 `board_api`로 제한한 뒤 설정을 다시 불러온다.
+- 관리자 설정은 `board.sql`에서 자동으로 변경하지 않는다. 역할에 설정한 스키마 목록은 대시보드보다 우선한다. 대시보드로 관리를 넘길 때는 공개 목록이 전용 스키마 하나인지 확인하고 역할의 재정의를 해제한 뒤 다시 검증한다.
 
 ## 배포 전후 점검
 
