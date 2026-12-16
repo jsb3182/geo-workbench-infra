@@ -28,7 +28,7 @@ test('공개 읽기에서만 보안 쿠키를 발급하고 작성 키나 DB 내�
   const response=await onRequest(req(),async(url,options)=>{
     assert.equal(url,'https://zuthutyiuxhrduypdiay.supabase.co/rest/v1/rpc/gw_board')
     assert.equal(options.headers.apikey,env.BOARD_PUBLISHABLE)
-    assert.equal(options.redirect,'error')
+    assert.equal(options.redirect,'manual')
     params=JSON.parse(options.body)
     assert.equal(params.p_gate,env.BOARD_GATE)
     assert.deepEqual(params.p_payload,{})
@@ -50,6 +50,22 @@ test('공개 읽기에서만 보안 쿠키를 발급하고 작성 키나 DB 내�
   assert.equal(result.status,200)
   assert.equal(result.headers.get('set-cookie'),null)
   assert.deepEqual(await result.json(),entry)
+})
+
+test('RPC가 리디렉션을 보내면 다른 위치에 인증값을 보내거나 쿠키를 발급하지 않는다',async()=>{
+  for(const status of [301,302,303,307,308]){
+    let calls=0
+    const out=await onRequest(req(),async(_,options)=>{
+      calls++
+      assert.equal(options.redirect,'manual')
+      return Response.json({items:[],admin:false},{status,headers:{Location:'https://other.invalid/'}})
+    })
+    assert.equal(calls,1)
+    assert.equal(out.status,503)
+    assert.equal(out.headers.get('location'),null)
+    assert.equal(out.headers.get('set-cookie'),null)
+    assert.equal(await out.text(),'')
+  }
 })
 
 test('인증 정보 누락·관리자 위조·과대 입력·버전 누락을 접속 전에 거부한다',async()=>{
