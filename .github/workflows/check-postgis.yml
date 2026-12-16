@@ -23,7 +23,7 @@ jobs:
           npm ci --prefix scripts --ignore-scripts --no-fund --no-audit
           npm audit --prefix scripts --omit=dev --audit-level=moderate
       - name: 조회·게시판·교통 배치 회귀 검증
-        run: node --test --test-reporter=dot tests/board-feed.test.mjs tests/configure-board.test.mjs tests/snapshot.test.mjs tests/traffic-db.test.mjs tests/transfer.test.mjs tests/web-bundle.test.mjs
+        run: node --test --test-reporter=dot tests/board-feed.test.mjs tests/check-board.test.mjs tests/configure-board.test.mjs tests/snapshot.test.mjs tests/traffic-db.test.mjs tests/transfer.test.mjs tests/web-bundle.test.mjs
       - name: 격리된 PostGIS에서 역할 권한 및 재적재 확인
         run: |
           set -euo pipefail

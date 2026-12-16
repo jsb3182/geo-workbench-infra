@@ -62,7 +62,8 @@ export async function onRequest({request,env},http=fetch){
     const token=known?saved:hex(crypto.getRandomValues(new Uint8Array(32)))
     const response=await http(rpc,{method:'POST',headers:{apikey:key,'Content-Type':'application/json'},
       body:JSON.stringify({p_gate:gate,p_owner:await digest(token),p_payload:payload}),
-      redirect:'error',signal:AbortSignal.timeout(9000)})
+      // 구형 Workers에서도 리디렉션을 따라가지 않는다. 아래에서 모든 3xx 응답을 거부한다.
+      redirect:'manual',signal:AbortSignal.timeout(9000)})
     if(!response.ok||!response.headers.get('content-type')?.startsWith('application/json'))return answer(503)
     const data=await response.json()
     if(data?.error){

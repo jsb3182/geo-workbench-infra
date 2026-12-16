@@ -10,9 +10,11 @@
 4. GitHub 인프라 저장소의 production 환경에서 `BOARD_GATE`에는 2번의 원문을, `BOARD_PUBLISHABLE`에는 동일한 프로젝트의 sb_publishable_ 형식 키를 등록한다. [설정 스크립트](../scripts/configure-board.mjs)는 배포 시 [Cloudflare Pages의 운영 비밀값](https://developers.cloudflare.com/pages/functions/bindings/#secrets)으로 두 값만 전달한다. 프런트 빌드에서는 사용하지 않는다. 둘 다 없으면 이전 설정을 유지하며 하나만 있거나 등록에 실패하면 배포를 중단한다.
 5. 게시판을 열어 DB의 공지가 표시되는지 확인한다. 순수 정적 예제, 미설정 또는 읽기 장애 시에는 안내 공지만 제공하고 작성은 비활성화한다. 업무용 자료나 인증 정보는 예시로도 게시하지 않는다.
 
-## 배포 후 점검
+## 배포 전후 점검
 
-Node 24에서 `node scripts/check-board.mjs`를 실행한다. DB가 연결되지 않은 경우에도 안내 응답은 200일 수 있다. 이 검사는 새 방문자로 DB 목록을 한 번만 읽고, 관리자·작성자 권한이 없으며 보안 쿠키와 비공개 캐시 정책이 적용되는지 확인한다. 내용과 쿠키는 기록하지 않는다. 실제 작성·수정은 별도 검증한다.
+운영 설정을 바꾸기 전에 배포할 함수로 서울 DB의 공개 목록을 읽는다. 배포 후에는 실제 도메인에서 같은 검사를 실행한다. Pages 함수는 [Workers 호환 날짜](https://developers.cloudflare.com/changelog/post/2026-11-28-fetch-redirect-error/)에 관계없이 RPC 리디렉션을 따라가지 않도록 `manual`을 사용하고 3xx를 거부한다.
+
+Node 24에서 `node scripts/check-board.mjs`를 실행한다. DB가 연결되지 않은 경우에도 안내 응답은 200일 수 있다. 이 검사는 새 방문자로 DB 목록을 읽고, 관리자·작성자 권한이 없으며 보안 쿠키와 비공개 캐시 정책이 적용되는지 확인한다. 내용과 쿠키는 기록하지 않는다. 실제 작성·수정은 별도 검증한다.
 
 ## 작성자와 운영자
 

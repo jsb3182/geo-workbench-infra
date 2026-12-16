@@ -12,7 +12,7 @@ on:
     types: [deploy-web]
   push:
     branches: [main]
-    paths: [.github/workflows/deploy-web.yml, .github/workflows/check-postgis.yml, scripts/check-web-bundle.mjs, scripts/check-public.mjs, compose.yaml]
+    paths: [.github/workflows/deploy-web.yml, .github/workflows/check-postgis.yml, scripts/check-web-bundle.mjs, scripts/check-public.mjs, scripts/check-board.mjs, scripts/configure-board.mjs, functions/board-feed.js, compose.yaml]
 permissions:
   contents: read
 concurrency:
@@ -54,7 +54,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: 등록 주소와 지도 설정의 접근 범위 검사
         if: steps.web.outputs.revision != ''
-        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/board-feed.test.mjs tests/configure-board.test.mjs tests/traffic.test.mjs tests/map-layers.test.mjs tests/traffic-db.test.mjs tests/database-boundaries.test.mjs tests/transfer.test.mjs tests/snapshot.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs tests/check-public.test.mjs tests/web-bundle.test.mjs
+        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/board-feed.test.mjs tests/check-board.test.mjs tests/configure-board.test.mjs tests/traffic.test.mjs tests/map-layers.test.mjs tests/traffic-db.test.mjs tests/database-boundaries.test.mjs tests/transfer.test.mjs tests/snapshot.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs tests/check-public.test.mjs tests/web-bundle.test.mjs
       - name: 웹 의존성 잠금 파일로 설치
         if: steps.web.outputs.revision != ''
         working-directory: web
@@ -253,6 +253,8 @@ jobs:
           exit 1
       - name: 외부 방문자 환경에서 HTTPS와 공개 화면 보안 정책 확인
         run: node scripts/check-public.mjs
+      - name: 새 방문자의 게시판 DB 연결과 작성 권한 분리 확인
+        run: node scripts/check-board.mjs
       - name: 외부에서 공개 화면과 검색용 문서 확인
         run: |
           set -euo pipefail
