@@ -1,5 +1,5 @@
 import {openStore,runBatch,collect} from './traffic-db.mjs'
-import {dump,seal} from './transfer.mjs'
+import {dump,seal,verifyTransfer} from './transfer.mjs'
 import {writeFileSync,renameSync} from 'node:fs'
 import {setTimeout as pause} from 'node:timers/promises'
 
@@ -21,7 +21,7 @@ try{
   })
   const state=dump(db)
   console.log('저장',result.saved,'오류',result.failed,'한도 보류',result.limited,'유효 자료',state.records.length)
-  if(state.records.length<100)throw Error('수집 미완료 · 기존 배포를 유지합니다.')
+  verifyTransfer(state)
   writeFileSync(target+'.tmp',seal(state,key))
   renameSync(target+'.tmp',target)
 }finally{db.close()}

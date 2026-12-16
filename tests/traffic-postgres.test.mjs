@@ -106,6 +106,7 @@ test('PostGIS 재적재·구본·동일 시각 충돌·빈 레이어와 접근 �
     const snapshot=await saveAndRead(sql,source)
     assert.equal(snapshot.records.length,167)
     assert.equal(snapshot.points,2)
+    assert.equal(snapshot.changed,i===0?167:0)
   }
   const [r]=await sql`select st_srid(geom) as srid,st_x(geom) as x from traffic_private.point where layer='camera'`
   assert.equal(r.srid,4326)
@@ -126,6 +127,47 @@ test('PostGIS 재적재·구본·동일 시각 충돌·빈 레이어와 접근 �
   assert.equal(latest.attempts.find(a=>a.id==='event').success,0)
   await sql`delete from traffic_private.point where layer='camera'`
   await assert.rejects(saveAndRead(sql,source))
+  // 같은 시각의 재전송은 손상된 좌표를 덮지 않는다. 다음 정상 확인으로 누락만 보충한다.
+  const camera=updated.records.find(row=>row.id==='camera')
+  const attempt=updated.attempts.find(row=>row.id==='camera')
+  const refresh=async items=>{
+    camera.at+=1000
+    attempt.attempted=camera.at
+    camera.body=JSON.stringify({items})
+    return saveAndRead(sql,updated)
+  }
+  const point=async id=>{
+    const [row]=await sql`select ctid::text as version,st_x(geom) as x from traffic_private.point
+      where layer='camera' and feature_id=${id}`
+    return row
+  }
+  const first=JSON.parse(camera.body).items[0]
+  const repaired=await refresh([first])
+  assert.equal(repaired.changed,0)
+  assert.equal(repaired.points,1)
+  const original=await point(first.id)
+  const checked=await refresh([Object.fromEntries(Object.entries(first).reverse())])
+  assert.equal(checked.changed,0)
+  assert.equal(checked.records.find(row=>row.id==='camera').at,camera.at)
+  assert.deepEqual(await point(first.id),original)
+  const renamed={...first,name:'수정'},second={...first,id:'camera:1',x:128}
+  assert.equal((await refresh([renamed,second])).changed,1)
+  assert.deepEqual(await point(first.id),original)
+  assert.equal((await point(second.id)).x,128)
+  assert.equal((await refresh([renamed,{...second,x:127}])).changed,1)
+  assert.deepEqual(await point(first.id),original)
+  assert.equal((await point(second.id)).x,127)
+  assert.equal((await refresh([renamed])).points,1)
+  assert.equal(await point(second.id),undefined)
+  assert.deepEqual(await point(first.id),original)
+  // 다수의 점을 유지하면서 한 지점만 이동한다.
+  const many=Array.from({length:4096},(_,index)=>({...first,id:'camera:'+index,x:126+index/1000}))
+  assert.equal((await refresh(many)).points,many.length)
+  const retained=await point(many[1].id)
+  many[0].x=125
+  assert.equal((await refresh(many)).changed,1)
+  assert.deepEqual(await point(many[1].id),retained)
+  assert.equal((await point(many[0].id)).x,125)
   await assert.rejects(sql`delete from traffic_private.snapshot`)
   await assert.rejects(sql`create table traffic_private.forbidden(id int)`)
   const [rights]=await sql`select has_schema_privilege('anon','traffic_private','usage') as anon,

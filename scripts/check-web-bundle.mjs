@@ -3,7 +3,7 @@ import {join} from 'node:path'
 import {isDeepStrictEqual} from 'node:util'
 import {pathToFileURL} from 'node:url'
 
-export const routes={version:1,include:['/map-config','/traffic','/map-layers','/traffic-data/*'],exclude:[]}
+export const routes={version:1,include:['/map-config','/board-feed','/traffic','/map-layers','/traffic-data/*'],exclude:[]}
 
 // 압축 전과 복원 직후에 같은 규칙으로 확인한다. 오류에는 파일 내용과 이름을 남기지 않는다.
 export function checkBundle(dir,revision){
