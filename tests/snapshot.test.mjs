@@ -30,3 +30,49 @@ test('누락 파일과 폴백 HTML은 빈 통계가 아니라 서비스 장애�
   const e={ASSETS:{fetch:async()=>new Response('<html>')}}
   assert.equal((await get('/map-layers?layer=event',headers,e)).status,503)
 })
+
+test('같은 수집본에만 304를 반환하고 동일 시각의 상태·내용 변경을 전달',async()=>{
+  const p='/map-layers?layer=event'
+  let data={at:123,previous:false,items:[]}
+  const ctx={ASSETS:{fetch:async request=>{
+    assert.equal(request.headers.get('if-none-match'),null)
+    return Response.json(data)
+  }}}
+  const first=await get(p,headers,ctx)
+  const tag=first.headers.get('etag')
+  assert.match(tag,/^W\/"[a-f0-9]{64}"$/)
+  const check={...headers,'if-none-match':'"other", '+tag.slice(2)}
+  const same=await get(p,check,ctx)
+  assert.equal(same.status,304)
+  assert.equal(same.body,null)
+  assert.equal(same.headers.get('etag'),tag)
+  assert.equal(same.headers.get('cache-control'),'private, no-store')
+  assert.equal(same.headers.get('cross-origin-resource-policy'),'same-origin')
+  for(const change of [{previous:true},{items:[{id:1}]},{at:124}]){
+    data={...data,...change}
+    const changed=await get(p,check,ctx)
+    assert.equal(changed.status,200)
+    assert.notEqual(changed.headers.get('etag'),tag)
+    assert.deepEqual(await changed.json(),data)
+    check['if-none-match']=changed.headers.get('etag')
+  }
+})
+test('조건부 요청도 같은 출처 검증과 파일 상태 확인을 통과해야 한다',async()=>{
+  const p='/traffic?zone=seoul'
+  const check={'if-none-match':'W/"asset-1"'}
+  let reads=0
+  const ctx={ASSETS:{fetch:async()=>{
+    reads++
+    return Response.json({at:123,items:[]},{headers:{etag:'"asset-1"'}})
+  }}}
+  assert.equal((await get(p,check,ctx)).status,404)
+  assert.equal(reads,0)
+  assert.equal((await get(p,{...headers,...check},ctx)).status,304)
+  assert.equal(reads,1)
+  for(const status of [200,404,503]){
+    const bad={ASSETS:{fetch:async()=>new Response('html',{status,headers:{etag:'"asset-1"'}})}}
+    const response=await get(p,{...headers,...check},bad)
+    assert.equal(response.status,503)
+    assert.equal(response.headers.get('etag'),null)
+  }
+})
