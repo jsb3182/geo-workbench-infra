@@ -1,12 +1,11 @@
 import {execFileSync} from 'node:child_process'
 import {readFileSync} from 'node:fs'
-import {unseal,verifyTransfer} from './transfer.mjs'
+import {unseal,packetParts,verifyTransfer} from './transfer.mjs'
 
 const packet=readFileSync(process.argv[2],'utf8').trim()
 const key=process.env.ITS_API_KEY?.trim()
 const count=verifyTransfer(unseal(packet,key))
-const pieces=packet.match(/.{1,44000}/g)
-if(pieces.length>32)throw Error('암호화 전송 용량 초과')
+const pieces=packetParts(packet)
 const repo='jsb3182/geo-workbench-infra'
 function run(args,input){
   const env={...process.env}

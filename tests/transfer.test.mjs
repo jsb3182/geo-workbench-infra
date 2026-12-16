@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import assert from 'node:assert/strict'
 import {openStore,runBatch,zones} from '../scripts/traffic-db.mjs'
-import {dump,seal,unseal,restore,packetFrom} from '../scripts/transfer.mjs'
+import {dump,seal,unseal,restore,packetFrom,packetParts} from '../scripts/transfer.mjs'
 const key=crypto.randomUUID().replaceAll('-','')
 test('교통 수신 실패 단계만 남기고 전송 내용과 키는 기록하지 않는다',()=>{
   const path=fileURLToPath(new URL('../scripts/receive-traffic.mjs',import.meta.url))
@@ -18,6 +18,15 @@ test('교통 수신 실패 단계만 남기고 전송 내용과 키는 기록하
     assert.ok(result.stderr.includes(step))
     for(const value of [part,key])assert.ok(!(result.stdout+result.stderr).includes(value))
   }
+})
+
+test('암호화 조각 32개까지는 손실 없이 전송하고 초과하면 교체 전에 중단한다',()=>{
+  const max='a'.repeat(44000*32)
+  const parts=packetParts(max)
+  assert.equal(parts.length,32)
+  assert.equal(parts.join(''),max)
+  assert.throws(()=>packetParts(max+'a'),/용량 초과/)
+  assert.throws(()=>packetParts(''))
 })
 
 const at=Date.now()
