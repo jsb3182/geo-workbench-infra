@@ -30,8 +30,31 @@ const headers={
   'content-security-policy':"frame-ancestors 'self'; object-src 'none'; base-uri 'none', script-src 'self' 'wasm-unsafe-eval' https://api.vworld.kr/req/; script-src-attr 'none'",
   'x-content-type-options':'nosniff','x-frame-options':'SAMEORIGIN',
   'strict-transport-security':'max-age=86400','referrer-policy':'strict-origin-when-cross-origin',
-  'permissions-policy':'camera=(), microphone=(), geolocation=(), payment=()'
+  'permissions-policy':'camera=(), microphone=(), geolocation=(self), payment=()'
 }
+test('위치는 같은 출처만 허용하며 권한 누락·중복·외부 허용을 거부한다',()=>{
+  const key='permissions-policy'
+  const rules=headers[key].split(', ')
+  const check=value=>checkHeaders(new Headers({...headers,[key]:value}))
+  check([...rules].reverse().join(','))
+  for(const rule of rules){
+    const others=rules.filter(r=>r!==rule)
+    assert.throws(()=>check(others.join(', ')))
+    const duplicate=new Headers(headers)
+    duplicate.append(key,rule)
+    assert.throws(()=>checkHeaders(duplicate))
+    const feature=rule.split('=')[0]
+    const expanded=feature==='geolocation'?'(self "https://outside.example")':'(self)'
+    for(const value of ['*','("https://outside.example")',expanded]){
+      const unsafe=feature+'='+value
+      assert.throws(()=>check([...others,unsafe].join(', ')))
+      assert.throws(()=>check([...rules,unsafe].join(', ')))
+    }
+  }
+  for(const value of ['()','(src)','(self self)','("self")']){
+    assert.throws(()=>check(headers[key].replace('geolocation=(self)','geolocation='+value)))
+  }
+})
 test('필수 공개 헤더 누락, 무효 HTTPS 설정, 임의 스크립트 허용 시 배포 검증 중단',()=>{
   checkHeaders(new Headers(headers))
   for(const key of Object.keys(headers)){

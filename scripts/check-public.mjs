@@ -16,7 +16,9 @@ export function checkHeaders(h){
   requireValue(h.get('referrer-policy')==='strict-origin-when-cross-origin','참조 주소')
   requireValue(Number(h.get('strict-transport-security')?.match(/max-age=(\d+)/i)?.[1])>=86400,'HTTPS 유지')
   const permissions=h.get('permissions-policy')?.split(',').map(v=>v.trim())
-  for(const feature of ['camera','microphone','geolocation','payment'])requireValue(permissions?.includes(feature+'=()'),feature)
+  const expected=['camera=()','microphone=()','geolocation=(self)','payment=()']
+  requireValue(permissions?.length===expected.length,'브라우저 권한 개수')
+  for(const rule of expected)requireValue(permissions.includes(rule),rule)
 }
 export function checkGuide(policy,html){
   const rules=(policy||'').toLowerCase().split(/[,;]/).map(s=>s.trim())
