@@ -22,6 +22,13 @@ scripts/search-files.mjs가 파일명을 검사하고 정적 배포 루트에 �
 
 [사이트맵](https://geo-workbench-33r.pages.dev/sitemap.xml)은 작업실과 사용법만 포함한다. 주소·좌표·파일명·인증 경로는 수집 요청에서 제외한다. 새 문서나 변경한 문서만 [네이버 IndexNow](https://searchadvisor.naver.com/guide/indexnow-request)에 알린다. 요청 접수와 검색 결과 노출은 별도로 확인한다.
 
+### 공개 문서를 갱신한 뒤
+
+1. 운영 도메인의 게시 버전이 검증한 웹 main과 일치하는지 확인한다. 검색에 알릴 문서는 운영 배포의 공개 문서 검사와 `scripts/notify-search.mjs` 허용 목록에 등록한다.
+2. 운영용 `INDEXNOW_KEY`가 환경에 주입된 상태에서 `node scripts/notify-search.mjs`를 실행한다. 확인 파일, 사이트맵, 공개 주소의 응답과 대표 URL을 검사한다. 이 단계에서는 네이버에 전송하지 않는다.
+3. 변경한 문서 이름만 지정해 한 번 실행한다. 예를 들어 홈과 두 사용법을 변경했다면 `node scripts/notify-search.mjs --submit home excel-geocoding distance-review`를 사용한다. 확인값이나 운영 설정을 터미널 출력·명령행 인자·Git에 넣지 않는다. 새 버전이 게시될 때마다 자동으로 알리지 않는다.
+4. 구글은 루트의 사이트맵과 로봇 규칙을 유지하고 [Search Console](https://search.google.com/search-console/)에서 처리 상태와 URL 색인 여부를 확인한다. 네이버는 [서치어드바이저](https://searchadvisor.naver.com/)에서 수집·색인 현황과 노출·클릭을 확인한다.
+
 ## 배포 실패 확인과 재실행
 
 [운영 사이트](https://geo-workbench-33r.pages.dev/)와 [합성 데모](https://jsb3182.github.io/geo-workbench-web/)는 별개로 게시한다. 운영은 [웹과 API 배포](https://github.com/jsb3182/geo-workbench-infra/actions/workflows/deploy-web.yml), 합성 데모는 [웹 저장소의 Pages 작업](https://github.com/jsb3182/geo-workbench-web/actions/workflows/pages.yml)에서 확인한다. 오래된 실패가 보이면 먼저 실패한 실행의 시각과 이후 성공한 실행을 비교한다.
