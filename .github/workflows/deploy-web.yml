@@ -54,7 +54,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: 등록 주소와 지도 설정의 접근 범위 검사
         if: steps.web.outputs.revision != ''
-        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/board-feed.test.mjs tests/check-board.test.mjs tests/configure-board.test.mjs tests/traffic.test.mjs tests/map-layers.test.mjs tests/traffic-db.test.mjs tests/database-boundaries.test.mjs tests/transfer.test.mjs tests/snapshot.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs tests/check-public.test.mjs tests/web-bundle.test.mjs tests/chat-model.test.mjs
+        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/board-feed.test.mjs tests/check-board.test.mjs tests/configure-board.test.mjs tests/traffic.test.mjs tests/map-layers.test.mjs tests/traffic-db.test.mjs tests/database-boundaries.test.mjs tests/transfer.test.mjs tests/snapshot.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs tests/notify-search.test.mjs tests/check-public.test.mjs tests/web-bundle.test.mjs tests/chat-model.test.mjs
       - name: 웹 의존성 잠금 파일로 설치
         if: steps.web.outputs.revision != ''
         working-directory: web
@@ -278,7 +278,7 @@ jobs:
           grep -Eiq '^x-content-type-options: *nosniff' headers.txt
           grep -Fq "Sitemap: $base/sitemap.xml" robots.txt
           grep -Fq "<loc>$base/</loc>" sitemap.xml
-          for page in geocoding coordinates gis-data spatial-analysis chat about creator; do
+          for page in geocoding excel-geocoding coordinates gis-data spatial-analysis chat distance-review about creator; do
             url="$base/guides/$page/"
             grep -Fq "<loc>$url</loc>" sitemap.xml
             curl -fsS --retry 3 --max-time 15 "$url" -o "$page.html"
