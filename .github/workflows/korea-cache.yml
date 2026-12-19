@@ -30,7 +30,7 @@ jobs:
           python-version: '3.12'
       - name: 변환기와 색인 검사기의 회귀 시험
         run: |
-          python3 -m pip install --disable-pip-version-check -q --only-binary=:all: numpy==2.2.6 osmium==4.2.0
+          python3 -m pip install --disable-pip-version-check -q --only-binary=:all: numpy==2.2.6 osmium==4.2.0 rasterio==1.5.0
           python3 -B -m unittest discover -s tests -p 'test_korea_*.py' -q
           node --test tests/national.test.mjs
       - id: version
