@@ -48,6 +48,7 @@ jobs:
           python3 -B scripts/korea_terrain.py korea/terrain
           curl --fail --silent --show-error --location --proto '=https' --max-time 750 --max-filesize 650000000 --retry 2 \
             -o "$RUNNER_TEMP/land.osm.pbf" https://download.geofabrik.de/asia/south-korea-latest.osm.pbf
+          sha256sum "$RUNNER_TEMP/land.osm.pbf"
           python3 -B scripts/korea_buildings.py "$RUNNER_TEMP/land.osm.pbf" korea/buildings
           node scripts/check-national.mjs korea --prepare
       - id: verify
