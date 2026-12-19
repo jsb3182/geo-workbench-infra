@@ -1,7 +1,7 @@
 name: 전국 지형과 건물 생성 검증
 on:
   push:
-    branches: [feature/national-3d-cache]
+    branches: [feature/national-3d-cache, feature/public-buildings-63]
   workflow_call:
     outputs:
       key:
@@ -13,7 +13,7 @@ permissions:
 jobs:
   land:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 43
     outputs:
       key: ${{ steps.version.outputs.key }}
       digest: ${{ steps.verify.outputs.digest }}
@@ -30,7 +30,7 @@ jobs:
           python-version: '3.12'
       - name: 변환기와 색인 검사기의 회귀 시험
         run: |
-          python3 -m pip install --disable-pip-version-check -q --only-binary=:all: numpy==2.2.6 osmium==4.2.0 rasterio==1.5.0
+          python3 -m pip install --disable-pip-version-check -q --only-binary=:all: numpy==2.2.6 osmium==4.2.0 rasterio==1.5.0 pyarrow==23.0.1 shapely==2.1.2
           python3 -B -m unittest discover -s tests -p 'test_korea_*.py' -q
           node --test tests/national.test.mjs
       - id: version
@@ -41,16 +41,17 @@ jobs:
         with:
           path: korea
           key: ${{ steps.version.outputs.key }}
-      - name: 전국 DEM 및 한국 OSM 건물 자료 생성
+      - name: 전국 지형과 한국 건물의 출처별 높이 자료 생성
         if: steps.restore.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           python3 -B scripts/korea_terrain.py korea/terrain
-          curl --fail --silent --show-error --location --proto '=https' --connect-timeout 20 --max-time 580 --max-filesize 650000000 \
-            --retry 5 --retry-all-errors --retry-delay 10 --retry-max-time 630 \
-            -o "$RUNNER_TEMP/land.osm.pbf" https://download.geofabrik.de/asia/south-korea-latest.osm.pbf
-          sha256sum "$RUNNER_TEMP/land.osm.pbf"
-          python3 -B scripts/korea_buildings.py "$RUNNER_TEMP/land.osm.pbf" korea/buildings
+          if ! command -v bsdtar >/dev/null; then
+            sudo apt-get -qq update
+            sudo apt-get -y -qq install --no-install-recommends libarchive-tools
+          fi
+          python3 -B scripts/korea_heights.py "$RUNNER_TEMP/heights"
+          python3 -B -m scripts.korea_public "$RUNNER_TEMP/heights" korea/buildings
           node scripts/check-national.mjs korea --prepare
       - id: verify
         name: 배포용 파일 전체 대조

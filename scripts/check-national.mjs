@@ -11,7 +11,17 @@ function check(ok){if(!ok)throw Error('전국 지형·건물의 형식 또는 �
 export function validate(index,layer){
   const terrain=layer==='terrain',scale=terrain?4:10
   const keys=Object.entries(index.tiles)
-  check(index.version===1 && (terrain?keys.length===1088:
+  if(!terrain){
+    check(/^20\d{2}-\d{2}-\d{2}\.\d{1,2}$/.test(index.release))
+    check(Object.hasOwn(index.tiles,'1293-360')&&index.count>1403529)
+    for(const [group,fields] of [[index.heights,['record','floors','satellite','assumed']],
+      [index.footprints,['osm','eastAsia','overture']]]){
+      check(fields.every(k=>Number.isSafeInteger(group[k])&&group[k]>=0))
+      check(fields.reduce((sum,k)=>sum+group[k],0)===index.count)
+    }
+    check(index.footprints.osm>1000000&&index.footprints.eastAsia>100000&&index.heights.satellite>100000)
+  }
+  check(index.version===(terrain?1:2) && (terrain?keys.length===1088:
     Number.isSafeInteger(index.count)&&index.count>=10000&&Number.isSafeInteger(index.skipped)&&
     index.skipped>=0&&keys.length>0&&keys.length<=6800))
   for(const [key,sha] of keys){
@@ -93,8 +103,17 @@ function verify(dir,expected){
     for(const key of keys){
       const bytes=read(join(folder,key+'.bin'),layer==='terrain'?2*MB:24*MB,data.tiles[key])
       size+=bytes.length
-      check(size<=500*MB)
+      check(size<=1200*MB)
       if(prepare&&layer==='terrain')overviewTile(overview,key,bytes)
+      if(layer==='buildings'&&key==='1293-360'){
+        // 포항 대표점 320m 내 실제 보완 외곽과 높이 추정값을 각각 확인한다.
+        const rows=JSON.parse(gunzipSync(bytes,{maxOutputLength:64*MB}))
+        const local=rows.filter(row=>row.length===6&&row[4]===1&&
+          Math.abs(row[3][0][0]-129360000)<1750&&Math.abs(row[3][0][1]-36020000)<1440)
+        const known=local.filter(row=>row[5]>=2&&row[5]<=300)
+        check(local.length>=30&&known.length>0)
+        console.log('포항 외곽 첫 점 표본',local.length,'위성 높이',known.length)
+      }
     }
     console.log(layer,keys.length,'타일',data.count||'')
   }
