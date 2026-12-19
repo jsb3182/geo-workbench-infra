@@ -12,13 +12,16 @@ on:
     types: [deploy-web]
   push:
     branches: [main]
-    paths: [.github/workflows/deploy-web.yml, .github/workflows/check-postgis.yml, scripts/check-web-bundle.mjs, scripts/prepare-chat-model.mjs, scripts/check-public.mjs, scripts/check-board.mjs, scripts/configure-board.mjs, functions/board-feed.js, compose.yaml]
+    paths: [.github/workflows/deploy-web.yml, .github/workflows/korea-cache.yml, scripts/check-national.mjs, scripts/korea_terrain.py, scripts/korea_buildings.py, .github/workflows/check-postgis.yml, scripts/check-web-bundle.mjs, scripts/prepare-chat-model.mjs, scripts/check-public.mjs, scripts/check-board.mjs, scripts/configure-board.mjs, functions/board-feed.js, compose.yaml]
 permissions:
   contents: read
 concurrency:
   group: production
   cancel-in-progress: false
 jobs:
+  national:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.ENABLE_DEPLOY == 'true')
+    uses: ./.github/workflows/korea-cache.yml
   verify:
     if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.ENABLE_DEPLOY == 'true')
     runs-on: ubuntu-latest
@@ -43,7 +46,10 @@ jobs:
           sha=$(git -C web rev-parse HEAD)
           if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
             previous=$(curl -fsS --max-time 15 https://geo-workbench-33r.pages.dev/revision.txt || true)
-            if [[ "$previous" == "$sha" ]]; then exit 0; fi
+            if [[ "$previous" == "$sha" ]]; then
+              month=$(curl -fsS --retry 2 --max-time 15 https://geo-workbench-33r.pages.dev/korea/index.json | jq -er '.built[:7]')
+              if [[ "$month" == "$(date -u +%Y-%m)" ]]; then exit 0; fi
+            fi
           fi
           echo "revision=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -122,7 +128,7 @@ jobs:
     needs: verify
     uses: ./.github/workflows/check-postgis.yml
   publish:
-    needs: [verify, postgis]
+    needs: [verify, postgis, national]
     if: github.ref == 'refs/heads/main' && vars.ENABLE_DEPLOY == 'true' && needs.verify.outputs.revision != ''
     timeout-minutes: 25
     runs-on: ubuntu-latest
@@ -158,6 +164,21 @@ jobs:
         env:
           REVISION: ${{ needs.verify.outputs.revision }}
         run: node scripts/check-web-bundle.mjs dist
+      - name: 검증된 전국 지형과 건물만 복원
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: korea
+          key: ${{ needs.national.outputs.key }}
+          fail-on-cache-miss: true
+      - name: 독립 실행기에서 색인과 파일 수·해시 재검사
+        env:
+          LAND_HASH: ${{ needs.national.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$LAND_HASH" =~ ^[0-9a-f]{64}$ ]]
+          node scripts/check-national.mjs korea "$LAND_HASH"
+          test ! -e dist/korea
+          mv -T korea dist/korea
       - name: 브라우저 챗봇 모델의 조각별 크기와 전체 해시 검증
         timeout-minutes: 7
         run: node scripts/prepare-chat-model.mjs dist
@@ -242,6 +263,13 @@ jobs:
           BOARD_GATE: ${{ secrets.BOARD_GATE }}
           BOARD_PUBLISHABLE: ${{ secrets.BOARD_PUBLISHABLE }}
         run: node scripts/configure-board.mjs
+      - name: Pages 무료 정적 파일 한도 검사
+        run: |
+          set -euo pipefail
+          files=$(find dist -type f | wc -l)
+          echo "전체 공개 파일 $files"
+          test "$files" -le 20000
+          test -z "$(find dist -type f -size +26214400c -print -quit)"
       - name: Cloudflare Pages에 게시
         uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
         with:
@@ -258,6 +286,12 @@ jobs:
             sleep 5
           done
           exit 1
+      - name: 전국 색인과 내륙·제주·독도 표고 및 건물 원격 파일 대조
+        run: |
+          set -euo pipefail
+          for part in index.json overview.bin terrain/index.json buildings/index.json terrain/507-150.bin terrain/506-149.bin terrain/506-133.bin terrain/527-148.bin buildings/1269-375.bin; do
+            curl -fsS --proto '=https' --retry 3 --max-time 30 "https://geo-workbench-33r.pages.dev/korea/$part?run=$GITHUB_RUN_ID" | cmp - "dist/korea/$part"
+          done
       - name: 외부 방문자 환경에서 HTTPS와 공개 화면 보안 정책 확인
         run: node scripts/check-public.mjs
       - name: 새 방문자의 게시판 DB 연결과 작성 권한 분리 확인
