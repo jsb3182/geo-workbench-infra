@@ -46,7 +46,10 @@ jobs:
           sha=$(git -C web rev-parse HEAD)
           if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
             previous=$(curl -fsS --max-time 15 https://geo-workbench-33r.pages.dev/revision.txt || true)
-            if [[ "$previous" == "$sha" ]]; then exit 0; fi
+            if [[ "$previous" == "$sha" ]]; then
+              month=$(curl -fsS --retry 2 --max-time 15 https://geo-workbench-33r.pages.dev/korea/index.json | jq -er '.built[:7]')
+              if [[ "$month" == "$(date -u +%Y-%m)" ]]; then exit 0; fi
+            fi
           fi
           echo "revision=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -286,7 +289,7 @@ jobs:
       - name: 전국 색인과 내륙·제주·독도 표고 및 건물 원격 파일 대조
         run: |
           set -euo pipefail
-          for part in index.json overview.bin terrain/index.json buildings/index.json terrain/507-150.bin terrain/506-133.bin terrain/527-148.bin buildings/1269-375.bin; do
+          for part in index.json overview.bin terrain/index.json buildings/index.json terrain/507-150.bin terrain/506-149.bin terrain/506-133.bin terrain/527-148.bin buildings/1269-375.bin; do
             curl -fsS --proto '=https' --retry 3 --max-time 30 "https://geo-workbench-33r.pages.dev/korea/$part?run=$GITHUB_RUN_ID" | cmp - "dist/korea/$part"
           done
       - name: 외부 방문자 환경에서 HTTPS와 공개 화면 보안 정책 확인

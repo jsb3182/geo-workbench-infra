@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {gzipSync} from 'node:zlib'
-import {validate,overviewTile,digest} from '../scripts/check-national.mjs'
+import {validate,overviewTile,digest,checkLand} from '../scripts/check-national.mjs'
 
 test('지형 경계와 건물 타일 경로·버전·크기를 엄격히 검사한다',()=>{
   const checksum=digest('정상')
@@ -14,6 +14,13 @@ test('지형 경계와 건물 타일 경로·버전·크기를 엄격히 검사�
     assert.throws(()=>validate({...ok,...extra},'buildings'))
   }
   assert.throws(()=>validate({version:1,tiles:{'508-150':checksum}},'terrain'))
+})
+test('송도처럼 옛 해저로만 기록된 대표 지역은 배포를 차단한다',()=>{
+  const bytes=Buffer.alloc(901*901*2)
+  const key='506-149'
+  assert.throws(()=>checkLand(key,bytes))
+  for(let row=0;row<901;row++)bytes.writeInt16LE(6,row*1802)
+  assert.doesNotThrow(()=>checkLand(key,bytes))
 })
 test('전국 축소판은 북서쪽부터 배열하고 행별 누적값을 복원한다',()=>{
   const bytes=Buffer.alloc(901*901*2),out=Buffer.alloc(850*800*2)

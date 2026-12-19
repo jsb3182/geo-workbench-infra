@@ -21,11 +21,36 @@ export function validate(index,layer){
   }
 }
 
+// 17개 시도 대표 지점과 추가 도시·섬의 320m 범위에 양의 표고가 하나도 없으면 게시하지 않는다.
+const places=[
+  [126.97838,37.56661],[129.1603,35.1587],[128.595,35.869],[126.6381,37.3924],[126.8515,35.1601],
+  [127.3845,36.3504],[129.31,35.54],[127.258,36.4865],[127.03,37.27],[127.73,37.88],
+  [127.49,36.64],[127.15,36.81],[127.145,35.825],[126.39,34.81],[129.36,36.02],[128.68,35.23],
+  [126.52,33.5],[128.9,37.755],[130.9057,37.4845],[126.56,33.25],[131.86957,37.23991]
+]
+export function checkLand(key,bytes){
+  for(const [lon,lat] of places){
+    const x=Math.floor(lon*4),y=Math.floor(lat*4)
+    if(key!==x+'-'+y)continue
+    const cx=Math.round((lon*4-x)*900),cy=Math.round((y+1-lat*4)*900)
+    let land=false
+    for(let j=Math.max(0,cy-5);j<=Math.min(900,cy+5);j++){
+      let height=0
+      for(let i=0;i<=Math.min(900,cx+6);i++){
+        height=(height+bytes.readInt16LE((j*901+i)*2))<<16>>16
+        if(i>=cx-6&&height>0&&height<=4000)land=true
+      }
+    }
+    if(!land)throw Error(key+' 대표 구역의 육지 표고 누락')
+  }
+}
+
 // 36초 간격의 축소판을 한 장으로 제공해 위치를 고르기 전에는 원본 타일을 요청하지 않는다.
 export function overviewTile(out,key,data){
   const [x,y]=key.split('-').map(Number)
   const bytes=gunzipSync(data,{maxOutputLength:901*901*2})
   check(bytes.length===901*901*2)
+  checkLand(key,bytes)
   for(let row=0;row<25;row++){
     let height=0
     const base=((159-y)*25+row)*850+(x-496)*25
