@@ -91,6 +91,7 @@ class PublicTerrain(unittest.TestCase):
                 terrain.copernicus(126, 37)
 
     @patch.object(terrain, "catalog", return_value=set())
+    @patch.object(terrain, "RAW_DIGEST", hashlib.sha256(b"").hexdigest())
     @patch.object(terrain, "ETAG_DIGEST", hashlib.sha256(b"").hexdigest())
     def test_cache(self, _catalog):
         grid = np.zeros((3601, 3601), dtype=">i2")

@@ -29,6 +29,7 @@ COG_ROOT = "https://copernicus-dem-30m.s3.amazonaws.com/"
 # 한국 범위의 공개 타일 이름 49개와 남서→북동 순서의 S3 객체 식별자 목록을 고정한다.
 CATALOG_DIGEST = "a56ec955b149dada343dcb8396630dcd69bd36ffc45e3703d5d4ba340652f823"
 ETAG_DIGEST = "998bcb21a7d3c192f52ee37e30542aafb05b265482b9bc3d57fa8e8dd6f38907"
+RAW_DIGEST = "ca9c781ffb0651e9540d6a2964a79262fa75fc5078f3b9a94446e9519d1e15c9"
 SONGDO_DIGEST = "f530dd28308ecd6c5ceb0405dc1ffb7113bcafdec30d023de50f16dc433a274f"
 
 
@@ -188,10 +189,13 @@ def build(output):
             south = share_edges(row, south)
             for parts in pool.map(write, row.items()):
                 tiles.update(parts)
-    if digest.hexdigest() != SOURCE_DIGEST or etags.hexdigest() != ETAG_DIGEST:
+    if digest.hexdigest() != SOURCE_DIGEST or etags.hexdigest() != ETAG_DIGEST or raw_hash.hexdigest() != RAW_DIGEST:
         raise ValueError("공개 지형 원본이 변경됐습니다. 출처와 경계 검증 후 갱신하세요.")
     print("GLO-30 원본 수·보충점 수·전체 SHA-256 목록의 SHA-256", len(available), changed, raw_hash.hexdigest())
-    (output / "index.json").write_text(json.dumps({"version": 1, "tiles": tiles}, sort_keys=True), encoding="utf8")
+    (output / "index.json").write_text(json.dumps({"version": 1, "tiles": tiles, "credit": (
+        "Mapzen Terrain Tiles / USGS SRTM / GMTED2010 / NOAA ETOPO1. "
+        "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved."
+    )}, sort_keys=True), encoding="utf8")
 
 
 if __name__ == "__main__":
