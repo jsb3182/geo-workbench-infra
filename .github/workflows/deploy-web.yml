@@ -12,7 +12,7 @@ on:
     types: [deploy-web]
   push:
     branches: [main]
-    paths: [.github/workflows/deploy-web.yml, .github/workflows/korea-cache.yml, scripts/check-national.mjs, scripts/korea_terrain.py, scripts/korea_buildings.py, scripts/korea_public.py, scripts/korea_heights.py, .github/workflows/check-postgis.yml, scripts/check-web-bundle.mjs, scripts/prepare-chat-model.mjs, scripts/check-public.mjs, scripts/check-board.mjs, scripts/configure-board.mjs, functions/board-feed.js, compose.yaml]
+    paths: [.github/workflows/deploy-web.yml, .github/workflows/korea-cache.yml, scripts/check-national.mjs, scripts/check-settlements.mjs, scripts/korea_terrain.py, scripts/korea_buildings.py, scripts/korea_public.py, scripts/korea_heights.py, .github/workflows/check-postgis.yml, scripts/check-web-bundle.mjs, scripts/prepare-chat-model.mjs, scripts/check-public.mjs, scripts/check-board.mjs, scripts/configure-board.mjs, functions/board-feed.js, compose.yaml]
 permissions:
   contents: read
 concurrency:

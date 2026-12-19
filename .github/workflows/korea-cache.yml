@@ -32,7 +32,7 @@ jobs:
         run: |
           python3 -m pip install --disable-pip-version-check -q --only-binary=:all: numpy==2.2.6 osmium==4.2.0 rasterio==1.5.0 pyarrow==23.0.1 shapely==2.1.2
           python3 -B -m unittest discover -s tests -p 'test_korea_*.py' -q
-          node --test tests/national.test.mjs
+          node --test tests/national.test.mjs tests/settlements.test.mjs
       - id: version
         name: 변환기 버전과 월별 갱신 기준 결정
         run: echo "key=korea-$(date -u +%Y%m)-${{ hashFiles('scripts/korea_*.py','scripts/check-national.mjs') }}" >> "$GITHUB_OUTPUT"
@@ -59,6 +59,7 @@ jobs:
           set -euo pipefail
           hash=$(sha256sum korea/index.json | cut -d' ' -f1)
           node scripts/check-national.mjs korea "$hash"
+          node scripts/check-settlements.mjs korea
           echo "digest=$hash" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         if: steps.restore.outputs.cache-hit != 'true'
