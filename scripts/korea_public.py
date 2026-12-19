@@ -18,8 +18,6 @@ from scripts.korea_buildings import MAX_RAW, MAX_COMPRESSED, tiles_for
 
 host = 'https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com/'
 stac = 'https://stac.overturemaps.org/'
-poly_url = 'https://download.geofabrik.de/asia/south-korea.poly'
-boundary_sha = '2d79a5bab097f4ef1272a5ac18d4bcd3b880ceca7b2c47eecc01f8d4e14bfed5'
 MB = 1024**2
 
 
@@ -50,20 +48,62 @@ def read(url, limit, target=None):
             time.sleep(2**attempt)
 
 
-def boundary():
-    data = read(poly_url, 65536)
-    if hashlib.sha256(data).hexdigest() != boundary_sha:
-        raise ValueError('Geofabrik 한국 추출 경계 변경 확인 필요')
-    area = geom.Polygon([list(map(float, s.split())) for s in data.decode().splitlines()[2:-2]])
-    if not area.is_valid or not geom.contains_xy(area, 131.86957, 37.23991):
+def verified_area(rows):
+    if len(rows) != 1:
+        raise ValueError('한국 추출 경계 개수 확인 필요')
+    area, = rows
+    west, south, east, north = area.bounds
+    if (not area.is_valid or not (124 <= west < 125 and 32 < south < 33.2
+            and 131.86 < east < 132.5 and 38.4 < north < 39)
+            or not 12 < area.area < 26 or not geom.contains_xy(area,
+                [131.86957, 126.53, 130.90, 126.98, 129.36], [37.23991, 33.5, 37.48, 37.57, 36.02]).all()):
         raise ValueError('한국 범위 확인 필요')
     geom.prepare(area)
     return area
 
 
-def asset(release, data):
+def national_rows(file):
+    for group in range(file.num_row_groups):
+        rg = file.metadata.row_group(group)
+
+        def stat(name):
+            return rg.column(file.schema.names.index(name)).statistics
+
+        # 나라 전체가 들어갈 수 있는 묶음에서만 경계를 읽는다.
+        if (stat('subtype').min <= 'country' <= stat('subtype').max
+                and stat('country').min <= 'KR' <= stat('country').max
+                and stat('xmin').min < 125 and stat('xmax').max > 131.86
+                and stat('ymin').min < 33.2 and stat('ymax').max > 38.4):
+            data = file.read_row_group(group, columns=['subtype','country','is_territorial'])
+            for i, row in enumerate(data.to_pylist()):
+                if row['subtype']=='country' and row['country']=='KR' and row['is_territorial']:
+                    raw = file.read_row_group(group, columns=['geometry'])['geometry'][i].as_py()
+                    if len(raw) > 10*MB:
+                        raise ValueError('한국 경계 크기 확인 필요')
+                    yield geom.from_wkb(raw)
+
+
+def boundary(items, release):
+    from pyarrow import fs
+    bucket = fs.S3FileSystem(anonymous=True, region='us-west-2', connect_timeout=12, request_timeout=60)
+    rows = []
+    for item in items:
+        b = item['bbox']
+        if (item['collection']=='division_area' and b['xmin'] < 128 < b['xmax']
+                and b['ymin'] < 36 < b['ymax']):
+            url, size = asset(release, item['assets']['aws'], divisions=True)
+            with bucket.open_input_file('overturemaps-us-west-2/'+url[len(host):]) as stream:
+                if stream.size() != size:
+                    raise ValueError('경계 파일 길이 불일치')
+                with pq.ParquetFile(stream) as file:
+                    rows.extend(national_rows(file))
+    return verified_area(rows)
+
+
+def asset(release, data, divisions=False):
     url, size = data['href'], data['file:size']
-    prefix = host+'release/'+release+'/theme=buildings/type=building/'
+    layer = 'divisions/type=division_area' if divisions else 'buildings/type=building'
+    prefix = host+'release/'+release+'/theme='+layer+'/'
     if (not url.startswith(prefix) or not re.fullmatch(
             r'part-\d{5}-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}-c\d{3}\.zstd\.parquet', url[len(prefix):])
             or type(size) is not int or not 0 < size <= 1024*MB):
@@ -71,15 +111,16 @@ def asset(release, data):
     return url, size
 
 
-def catalog(area):
+def catalog():
     release = json.loads(read(stac+'catalog.json', 2*MB))['latest']
     if not re.fullmatch(r'20\d\d-\d{2}-\d{2}\.\d{1,2}', release):
         raise ValueError('건물 버전 오류')
     raw = read(stac+release+'/collections.parquet', 4*MB)
-    items = pq.read_table(io.BytesIO(raw), columns=['collection','bbox','assets'])
+    items = pq.read_table(io.BytesIO(raw), columns=['collection','bbox','assets']).to_pylist()
+    area = boundary(items, release)
     west, south, east, north = area.bounds
     sources = []
-    for item in items.to_pylist():
+    for item in items:
         b = item['bbox']
         if (item['collection']=='building' and b['xmin'] < east and b['xmax'] > west
                 and b['ymin'] < north and b['ymax'] > south):
@@ -87,7 +128,7 @@ def catalog(area):
     if not 1 <= len(sources) <= 16 or len(set(sources)) != len(sources) or sum(n for _,n in sources) > 6*1024*MB:
         raise ValueError('한국 범위의 원본 개수 또는 크기 확인 필요')
     print('Overture', release, '원본 수', len(sources), flush=True)
-    return release, sorted(sources)
+    return release, sorted(sources), area
 
 
 def tags(row):
@@ -173,7 +214,7 @@ def write(rows, output, release):
         raise ValueError('건물 누락')
     output.mkdir(parents=True)
     info = dict(version=2, count=count, skipped=skipped, tiles={}, release=release, heights=heights,
-                footprints=footprints, license='ODbL 1.0', source='Overture Maps Foundation / © OpenStreetMap contributors / Geofabrik',
+                footprints=footprints, license='ODbL 1.0', source='Overture Maps Foundation / © OpenStreetMap contributors / Overture Divisions',
                 shapeCredit='Shi et al., East Asian buildings, doi:10.5281/zenodo.8174931 (CC BY 4.0)',
                 heightCredit='Chen et al., GBHM 10 m, doi:10.5281/zenodo.13285155 (CC BY 4.0)')
     compressed = 0
@@ -192,8 +233,7 @@ def write(rows, output, release):
 
 if __name__ == '__main__':
     from scripts.korea_heights import HeightGrid
-    area = boundary()
-    release, sources = catalog(area)
+    release, sources, area = catalog()
     with HeightGrid(Path(sys.argv[1])) as grid:
         result = write(records(sources, area, grid), Path(sys.argv[2]), release)
     print('건물 타일',len(result.pop('tiles')),result)

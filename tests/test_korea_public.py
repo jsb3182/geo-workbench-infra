@@ -45,6 +45,14 @@ class National(unittest.TestCase):
         with self.assertRaises(ValueError):
             public.asset(release,{**obj,'file:size':10**10})
 
+    def test_boundary(self):
+        bounds=s.union(s.box(124.4,33,128,38.6),s.box(127,37,132.1,37.6))
+        bounds=s.union(bounds,s.box(128,35,130,36.1))
+        self.assertEqual(public.verified_area([bounds]),bounds)
+        for rows in ([],[bounds,bounds],[s.box(125,33,130.95,38.6)],[s.box(100,10,150,50)]):
+            with self.assertRaises(ValueError):
+                public.verified_area(rows)
+
     def test_priority(self):
         rows=list(public.convert(records(),s.box(129,36,130,37),Heights()))
         self.assertEqual([(r[0],r[1],r[3],r[4]) for r in rows],
