@@ -8,8 +8,6 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
-from rasterio.io import MemoryFile
-from rasterio.transform import from_origin
 
 from scripts import korea_terrain as terrain
 
@@ -69,7 +67,14 @@ class PublicTerrain(unittest.TestCase):
         self.assertEqual(ne[-1, 1], 5)
         self.assertEqual(sw[1, -1], 6)
 
+    def test_cog_header(self):
+        for bad in (b"", b"invalid", b"II", b"MM\x00*"):
+            with self.assertRaises(ValueError):
+                terrain.read_cog(bad, 126, 37)
+
     def test_cog(self):
+        from rasterio.io import MemoryFile
+        from rasterio.transform import from_origin
         step = 1/3600
         with MemoryFile() as mem:
             with mem.open(driver="GTiff", width=3600, height=3600, count=1, dtype="float32",
