@@ -16,7 +16,6 @@ import time
 from urllib.request import HTTPRedirectHandler, build_opener
 
 import numpy as np
-from rasterio.io import MemoryFile
 
 
 # 위도 32~40, 경도 124~132.5를 덮는다. 동쪽 마지막 원본은 절반만 쓴다.
@@ -87,6 +86,8 @@ def catalog():
 def read_cog(payload, x, y):
     if not payload.startswith(b"II*\x00"):
         raise ValueError("GLO-30 원본 형식 확인 필요")
+    # HGT 경계·무결성 검사는 GeoTIFF 판독과 독립적으로 사용할 수 있다.
+    from rasterio.io import MemoryFile
     with MemoryFile(payload) as mem, mem.open(driver="GTiff") as src:
         # 셀의 중심이 북서쪽 정각에서 시작한다. 반 칸 이동한 자료는 사용하지 않는다.
         step = 1/3600
