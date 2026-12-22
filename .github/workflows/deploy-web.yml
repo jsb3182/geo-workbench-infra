@@ -12,7 +12,7 @@ on:
     types: [deploy-web]
   push:
     branches: [main]
-    paths: [.github/workflows/deploy-web.yml, .github/workflows/korea-cache.yml, scripts/check-national.mjs, scripts/check-settlements.mjs, scripts/korea_terrain.py, scripts/korea_buildings.py, scripts/korea_public.py, scripts/korea_heights.py, .github/workflows/check-postgis.yml, scripts/check-web-bundle.mjs, scripts/prepare-chat-model.mjs, scripts/check-public.mjs, scripts/check-board.mjs, scripts/configure-board.mjs, functions/board-feed.js, compose.yaml]
+    paths: [.github/workflows/deploy-web.yml, .github/workflows/korea-cache.yml, scripts/check-national.mjs, scripts/check-settlements.mjs, scripts/korea_terrain.py, scripts/korea_buildings.py, scripts/korea_public.py, scripts/korea_heights.py, .github/workflows/check-postgis.yml, scripts/check-web-bundle.mjs, scripts/prepare-chat-model.mjs, scripts/check-public.mjs, scripts/check-board.mjs, scripts/check-java-service.mjs, scripts/deliver-java.mjs, scripts/seoul_hook.py, scripts/configure-board.mjs, functions/board-feed.js, compose.yaml]
 permissions:
   contents: read
 concurrency:
@@ -60,7 +60,10 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: 등록 주소와 지도 설정의 접근 범위 검사
         if: steps.web.outputs.revision != ''
-        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/board-feed.test.mjs tests/check-board.test.mjs tests/configure-board.test.mjs tests/traffic.test.mjs tests/map-layers.test.mjs tests/traffic-db.test.mjs tests/database-boundaries.test.mjs tests/transfer.test.mjs tests/snapshot.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs tests/notify-search.test.mjs tests/check-public.test.mjs tests/web-bundle.test.mjs tests/chat-model.test.mjs
+        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/board-feed.test.mjs tests/check-board.test.mjs tests/configure-board.test.mjs tests/traffic.test.mjs tests/map-layers.test.mjs tests/traffic-db.test.mjs tests/database-boundaries.test.mjs tests/transfer.test.mjs tests/snapshot.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs tests/notify-search.test.mjs tests/check-public.test.mjs tests/web-bundle.test.mjs tests/chat-model.test.mjs tests/java-service.test.mjs tests/deliver-java.test.mjs
+      - name: 서울 수신기 인증과 실패 복구 모의 검증
+        if: steps.web.outputs.revision != ''
+        run: python3 -B -m unittest discover -s tests -p test_seoul_hook.py -q
       - name: 웹 의존성 잠금 파일로 설치
         if: steps.web.outputs.revision != ''
         working-directory: web
@@ -69,12 +72,10 @@ jobs:
         if: steps.web.outputs.revision != ''
         working-directory: web
         env:
-          VITE_DEMO: ${{ vars.API_COUNTRY == 'KR' && vars.API_URL != '' && 'no' || 'true' }}
-          VITE_API_URL: ${{ vars.API_URL }}
-          VITE_API_COUNTRY: ${{ vars.API_COUNTRY }}
+          VITE_DEMO: "true"
         run: npm run build -- --logLevel error
       - name: 공개판 Chrome 회귀 시험
-        if: steps.web.outputs.revision != '' && !(vars.API_COUNTRY == 'KR' && vars.API_URL != '')
+        if: steps.web.outputs.revision != ''
         working-directory: web
         run: |
           set -euo pipefail
@@ -83,6 +84,19 @@ jobs:
           trap 'kill "$server" 2>/dev/null || true' EXIT
           curl -fsS --retry 5 --retry-connrefused --retry-delay 1 http://127.0.0.1:5194/ -o /dev/null
           TEST_DEMO=1 TEST_URL=http://127.0.0.1:5194/ npm test
+      - name: 전체 회귀 통과 후 국내 API 연결판 빌드
+        if: steps.web.outputs.revision != '' && (vars.API_URL != '' || vars.API_COUNTRY != '' || vars.JAVA_REGION != '')
+        working-directory: web
+        env:
+          VITE_DEMO: "no"
+          VITE_API_URL: ${{ vars.API_URL }}
+          VITE_API_COUNTRY: ${{ vars.API_COUNTRY }}
+          JAVA_REGION: ${{ vars.JAVA_REGION }}
+        run: |
+          set -euo pipefail
+          [[ -z "$JAVA_REGION" || "$JAVA_REGION" == ap-seoul-1 ]]
+          node --input-type=module -e "import { service } from '../scripts/check-java-service.mjs'; service({API_URL:process.env.VITE_API_URL,API_COUNTRY:process.env.VITE_API_COUNTRY})"
+          npm run build -- --logLevel error
       - name: 한국 공개 도로망 검사와 생성
         if: steps.web.outputs.revision != ''
         timeout-minutes: 19
@@ -199,20 +213,27 @@ jobs:
           NAVER_SITE_HTML: ${{ vars.NAVER_SITE_HTML }}
           INDEXNOW_KEY: ${{ vars.INDEXNOW_KEY }}
         run: node scripts/search-files.mjs
-      - name: 국내 API 또는 합성 전용 서비스 재배포
+      - name: 메인 이미지의 게시 성공 확인
+        id: java
+        if: vars.API_URL != '' || vars.API_COUNTRY != '' || vars.JAVA_REGION != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=repos/jsb3182/geo-workbench-backend
+          sha=$(gh api "$repo/commits/main" --jq .sha)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          gh api "$repo/actions/workflows/container.yml/runs?branch=main&event=push&head_sha=$sha&per_page=5" |
+            jq -e --arg sha "$sha" 'any(.workflow_runs[]; .head_sha==$sha and .head_branch=="main" and .event=="push" and .conclusion=="success")'
+          echo "revision=$sha" >> "$GITHUB_OUTPUT"
+      - name: 국내 배포 훅과 실제 Java 버전·DB·브라우저 요청 확인
         env:
           HOOK: ${{ secrets.BACKEND_DEPLOY_HOOK }}
           API_COUNTRY: ${{ vars.API_COUNTRY }}
           API_URL: ${{ vars.API_URL }}
-        run: |
-          if [[ -n "$HOOK" && "$GITHUB_EVENT_NAME" != schedule ]]; then
-            [[ "$HOOK" == https://* ]]
-            curl -fsS --max-time 45 -X POST "$HOOK" -o /dev/null
-          fi
-          if [[ "$API_COUNTRY" == KR && -n "$API_URL" ]]; then
-            [[ "$API_URL" == https://*/api ]]
-            curl -fsS --retry 5 --retry-all-errors --max-time 30 "$API_URL/health" | jq -e '.database == true'
-          fi
+          JAVA_REGION: ${{ vars.JAVA_REGION }}
+          JAVA_REVISION: ${{ steps.java.outputs.revision }}
+        run: node scripts/deliver-java.mjs
       - name: 고정 버전 교통 DB 드라이버 설치
         run: npm ci --prefix scripts --ignore-scripts --no-fund --no-audit
       - name: 국내 수집본 인증 및 서울 PostGIS 적재 확인
@@ -294,6 +315,13 @@ jobs:
           done
       - name: 외부 방문자 환경에서 HTTPS와 공개 화면 보안 정책 확인
         run: node scripts/check-public.mjs
+      - name: 공개 화면의 실제 연결 정책과 운영 Java 재확인
+        if: steps.java.outputs.revision != ''
+        env:
+          API_COUNTRY: ${{ vars.API_COUNTRY }}
+          API_URL: ${{ vars.API_URL }}
+          JAVA_REVISION: ${{ steps.java.outputs.revision }}
+        run: node scripts/check-java-service.mjs
       - name: 새 방문자의 게시판 DB 연결과 작성 권한 분리 확인
         run: node scripts/check-board.mjs
       - name: 외부에서 공개 화면과 검색용 문서 확인

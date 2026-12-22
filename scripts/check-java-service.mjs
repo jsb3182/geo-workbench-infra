@@ -2,7 +2,7 @@ import {pathToFileURL} from 'node:url'
 
 const site='https://geo-workbench-33r.pages.dev'
 
-function service({API_COUNTRY,API_URL}){
+export function service({API_COUNTRY,API_URL}){
   if(API_COUNTRY!=='KR'||!API_URL)throw Error('국내 API 주소와 리전 확인이 필요합니다.')
   let url
   try{url=new URL(API_URL)}catch{throw Error('API 주소 형식을 확인하세요.')}
@@ -41,6 +41,8 @@ export async function verifyJava(config,policy,request=fetch){
   const result=await health.json()
   if(result?.database!==true||result.profile!=='web'||result.sidecar!==false)
     throw Error('Java 웹 프로필과 DB 연결을 함께 확인하지 못했습니다.')
+  if(config.JAVA_REVISION&&(!/^[a-f0-9]{40}$/.test(config.JAVA_REVISION)||result.revision!==config.JAVA_REVISION))
+    throw Error('대상 이미지와 응답 버전이 다릅니다.')
   const pre=await request(url.href+'/convert',{...options,method:'OPTIONS',
     headers:{Origin:site,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type'},
     signal:AbortSignal.timeout(15000)})
