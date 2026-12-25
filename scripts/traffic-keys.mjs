@@ -31,6 +31,7 @@ export function lookup(path,query){
     if(Object.hasOwn(zones,zone))return 'flow-'+zone
   }
   if(path!=='/map-layers')return
+  if(query==='?layer=versions')return 'versions'
   if(query==='?layer=event')return 'event'
   const match=query.match(/^\?layer=(safe|camera)&tile=(0|[1-9]\d{0,2})$/)
   if(match&&+match[2]<221)return match[1]+'-'+match[2]
