@@ -125,6 +125,16 @@ export function recordCount(db){
   return db.prepare('SELECT count(*) AS n FROM traffic_snapshot').get().n
 }
 
+// 수집 작업과 전송본을 비교할 때 세 테이블을 같은 읽기 트랜잭션으로 묶는다.
+export function readStore(path){
+  const db=new DatabaseSync(path,{readOnly:true})
+  try{
+    db.exec('BEGIN')
+    if(db.prepare('PRAGMA quick_check').get().quick_check!=='ok')throw Error('적재 DB 무결성 오류')
+    return dump(db)
+  }finally{db.close()}
+}
+
 export function dump(db){
   return {records:db.prepare('SELECT id,at,body FROM traffic_snapshot ORDER BY id').all(),
     stats:db.prepare('SELECT * FROM traffic_budget').all(),

@@ -1,21 +1,14 @@
 import {writeRows} from './traffic-files.mjs'
 import {packetFrom,unseal} from './traffic-packet.mjs'
 import {checkBatch,openClient,connection,saveAndRead} from './traffic-postgres.mjs'
-import {createHash} from 'node:crypto'
-
-// 전송 자료가 달라지면 재게시 전에 원본 DB와 비교할 수 있는 요약값도 달라진다.
-function digest(batch){
-  const sorted=(rows,key)=>rows.map(key).sort()
-  return createHash('sha256').update(JSON.stringify([
-    sorted(batch.records,r=>[r.id,r.at,r.body]),sorted(batch.attempts,r=>[r.id,r.attempted,r.success]),
-    sorted(batch.stats,r=>[r.month,r.layer,r.calls])
-  ])).digest('hex')
-}
+import {digest,reportTimes} from './traffic-proof.mjs'
+import {jobs} from './traffic-model.mjs'
 let stage='전송본 인증'
 async function load(env){
   const batch=unseal(packetFrom(env),env.ITS_API_KEY?.trim())
   stage='전송 자료 형식'
   checkBatch(batch)
+  reportTimes(batch,jobs)
   console.log('검증한 전송본 SHA-256',digest(batch))
   stage='서울 DB 연결 설정'
   const sql=await openClient(connection(env))
