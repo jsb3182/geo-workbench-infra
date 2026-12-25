@@ -1,0 +1,36 @@
+name: 서울 교통 수집 비밀값 최초 연결
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: production
+  cancel-in-progress: false
+jobs:
+  connect:
+    if: github.repository == 'jsb3182/geo-workbench-infra' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: 고정된 DB 드라이버와 실행 조건 확인
+        run: |
+          npm ci --prefix scripts --ignore-scripts --no-fund --no-audit
+          npm audit --prefix scripts --omit=dev --audit-level=moderate
+          node --test tests/remote-map.test.mjs
+      - name: 기존 운영 비밀값을 서울 프로젝트의 비공개 저장소에 최초 1회 등록
+        env:
+          SEOUL_HEALTH_PROJECT: ${{ vars.SEOUL_HEALTH_PROJECT }}
+          TRAFFIC_POOL_HOST: ${{ vars.TRAFFIC_POOL_HOST }}
+          TRAFFIC_DB_PASSWORD: ${{ secrets.TRAFFIC_DB_PASSWORD }}
+          TRAFFIC_DB_CA: ${{ vars.TRAFFIC_DB_CA }}
+          ITS_API_KEY: ${{ secrets.ITS_API_KEY }}
+          BOARD_GATE: ${{ secrets.BOARD_GATE }}
+        run: node scripts/provision-traffic.mjs
