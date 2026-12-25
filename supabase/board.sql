@@ -42,8 +42,10 @@ begin
   if (select nspowner<>current_user::regrole from pg_namespace where nspname='board_api')
     or exists (select from pg_class where relnamespace='board_api'::regnamespace)
     or exists (select from pg_proc where pronamespace='board_api'::regnamespace
-      and oid is distinct from to_regprocedure('board_api.gw_board(text,text,jsonb)'))
-  then raise exception '게시판 전용 스키마 확인 필요'; end if;
+      and oid is distinct from to_regprocedure('board_api.gw_board(text,text,jsonb)')
+      and not (oid is not distinct from to_regprocedure('board_api.gw_traffic(text,text)')
+        and proowner=current_user::regrole and prosecdef and prorettype='jsonb'::regtype))
+  then raise exception '운영 함수 전용 스키마 확인 필요'; end if;
   if to_regprocedure('public.gw_board(text,text,jsonb)') is not null then
     alter function public.gw_board(text,text,jsonb) set schema board_api;
   end if;
