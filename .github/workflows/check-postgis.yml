@@ -3,7 +3,7 @@ on:
   workflow_call:
   push:
     branches: [develop, 'refactor/**', 'feature/**']
-    paths: [scripts/**, tests/**, functions/**, supabase/functions/api/**, supabase/traffic.sql, supabase/board.sql, supabase/board-notices.sql, .github/workflows/check-postgis.yml]
+    paths: [scripts/**, tests/**, functions/**, supabase/functions/api/**, supabase/traffic.sql, supabase/seoul-*.sql, supabase/board.sql, supabase/board-notices.sql, .github/workflows/check-postgis.yml]
 permissions:
   contents: read
 jobs:
@@ -23,7 +23,7 @@ jobs:
           npm ci --prefix scripts --ignore-scripts --no-fund --no-audit
           npm audit --prefix scripts --omit=dev --audit-level=moderate
       - name: 조회·게시판·교통 배치 회귀 검증
-        run: node --test --test-reporter=dot tests/board-feed.test.mjs tests/check-board.test.mjs tests/configure-board.test.mjs tests/snapshot.test.mjs tests/traffic-db.test.mjs tests/transfer.test.mjs tests/web-bundle.test.mjs
+        run: node --test --test-reporter=dot tests/remote-map.test.mjs tests/check-seoul.test.mjs tests/board-feed.test.mjs tests/check-board.test.mjs tests/configure-board.test.mjs tests/snapshot.test.mjs tests/traffic-db.test.mjs tests/transfer.test.mjs tests/web-bundle.test.mjs
       - name: 격리된 PostGIS에서 역할 권한 및 재적재 확인
         run: |
           set -euo pipefail
@@ -43,5 +43,11 @@ jobs:
           printf "alter role geo_traffic_sync login password '%s';\n" "$TEST_TRAFFIC_PASS" | psql -Xq -v ON_ERROR_STOP=1
           psql -Xq -v ON_ERROR_STOP=1 -c 'create database gw_board_test template template0;'
           TEST_BOARD_PORT="$TEST_TRAFFIC_PORT" TEST_BOARD_PASS="$POSTGRES_PASSWORD" node --test --test-reporter=dot tests/board-postgres.test.mjs
+          node scripts/prepare-seoul.mjs
+          psql -Xq -v ON_ERROR_STOP=1 -c 'create database gw_traffic_fixture template template0;'
+          psql -Xq -v ON_ERROR_STOP=1 -d gw_traffic_fixture -c 'create extension postgis;'
+          psql -Xq -v ON_ERROR_STOP=1 -d gw_traffic_fixture -f supabase/traffic.sql -f tests/remote-traffic.sql
+          psql -Xq -v ON_ERROR_STOP=1 -d gw_traffic_fixture -f tests/remote-fixture.sql -c 'commit;'
+          TEST_BOARD_PORT="$TEST_TRAFFIC_PORT" TEST_BOARD_PASS="$POSTGRES_PASSWORD" node --test --test-reporter=dot tests/remote-db.test.mjs
           unset POSTGRES_PASSWORD PGPASSWORD
           node --disable-warning=ExperimentalWarning --test --test-reporter=dot tests/database-boundaries.test.mjs tests/traffic-postgres.test.mjs
