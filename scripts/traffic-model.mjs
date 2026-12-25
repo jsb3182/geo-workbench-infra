@@ -27,7 +27,7 @@ function fields(row,allowed){
 function text(v,n){
   return typeof v==='string'&&v.length<=n
 }
-function checkBody(job,data){
+export function checkBody(job,data,tiled=false){
   ensure(valid(job,data))
   const layer=job.layer
   if(layer==='forecast'){
@@ -46,14 +46,14 @@ function checkBody(job,data){
     return
   }
   fields(data,['items'])
-  if(layer==='camera')ensure(data.items.length>0)
+  if(layer==='camera'&&!tiled)ensure(data.items.length>0)
   const keys=['x','y','kind','name','id']
   if(layer==='camera')keys.push('url')
   else keys.push('detail')
   if(layer==='event')keys.push('blocked')
   for(const [i,p] of data.items.entries()){
     fields(p,keys)
-    ensure(Number.isFinite(p.x)&&Number.isFinite(p.y)&&text(p.name,483)&&p.id===layer+':'+i)
+    ensure(Number.isFinite(p.x)&&Number.isFinite(p.y)&&text(p.name,483)&&(tiled?typeof p.id==='string'&&p.id.startsWith(layer+':')&&/^(0|[1-9]\d{0,6})$/.test(p.id.slice(layer.length+1)):p.id===layer+':'+i))
     if(layer==='event')ensure(['work','accident','other'].includes(p.kind)&&typeof p.blocked==='boolean')
     else ensure(p.kind===layer)
     if(layer!=='camera')ensure(text(p.detail,240))
