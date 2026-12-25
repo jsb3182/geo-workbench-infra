@@ -15,6 +15,12 @@ begin
      or not has_function_privilege('anon','board_api.gw_traffic(text,text)','execute')
      or not has_function_privilege('geo_traffic_sync','traffic_private.install_traffic(text,text)','execute')
      then raise exception '권한 분리';end if;
+  perform set_config('test.probe','503',true);
+  if traffic_jobs.ready(now_ms) or exists(select from traffic_private.budget)
+    then raise exception '장애 중 예약 차단';end if;
+  perform set_config('test.probe','401',true);
+  if traffic_jobs.ready(now_ms+3599999) or not traffic_jobs.ready(now_ms+3600000)
+    or not traffic_jobs.ready(now_ms+3600001) then raise exception '재시도 간격과 자동 복구';end if;
   perform traffic_private.install_traffic(api,encode(sha256(convert_to(guard,'UTF8')),'hex'));
   begin
     perform traffic_private.install_traffic(api,guard);

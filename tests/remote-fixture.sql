@@ -12,10 +12,11 @@ create function vault.create_secret(text,text) returns void language sql as $$
   insert into vault.decrypted_secrets values($2,$1);
 $$;
 create schema traffic_jobs;
-create function traffic_jobs.http_reset_curlopt() returns boolean language sql as $$select true$$;
-create function traffic_jobs.http_set_curlopt(text,text) returns boolean language sql as $$select true$$;
-create function traffic_jobs.http_get(text) returns table(status integer,content text) language sql as $$
- select 200,current_setting('test.fixture');
+create function extensions.http_reset_curlopt() returns boolean language sql as $$select true$$;
+create function extensions.http_set_curlopt(text,text) returns boolean language sql as $$select true$$;
+create function extensions.http_get(text) returns table(status integer,content text) language sql as $$
+ select case when $1='https://openapi.its.go.kr:9443/eventInfo?getType=json' then
+   coalesce(nullif(current_setting('test.probe',true),''),'401')::int else 200 end,current_setting('test.fixture',true);
 $$;
 \ir ../build/traffic-main.sql
 \ir ../build/traffic-main.sql

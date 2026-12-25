@@ -1,6 +1,6 @@
 -- 기관 요청은 등록된 코드와 고정 영역만 받는다. 호출 주소와 응답 원문을 로그에 남기지 않는다.
 create or replace function traffic_jobs.pull(c traffic_jobs.catalog,stamp text,credential text,cam text)
-returns jsonb language plpgsql set search_path=pg_catalog,traffic_jobs as $$
+returns jsonb language plpgsql set search_path=pg_catalog,extensions as $$
 declare
   area constant text:='&minX=124&maxX=132&minY=33&maxY=39';
   endpoint text;
@@ -17,7 +17,7 @@ begin
     when 'forecast' then 'bypassFCastInfo?sectionId='||split_part(c.id,'-',2)||'&fCastDate='||left(stamp,8)||'&fCastHour='||right(stamp,2)
     end;
   if endpoint is null or credential!~'^[a-fA-F0-9]{32}$' then raise exception '수집 조건 확인';end if;
-  select status,content into strict resp from traffic_jobs.http_get('https://openapi.its.go.kr:9443/'||endpoint||
+  select status,content into strict resp from extensions.http_get('https://openapi.its.go.kr:9443/'||endpoint||
     case when c.layer='safe' then '' else '&getType=json' end||'&apiKey='||credential);
   if resp.status is distinct from 200 or octet_length(resp.content)>24000000 then raise exception '기관 응답 오류';end if;
   data:=resp.content::jsonb;
@@ -51,11 +51,12 @@ begin
   if not exists(select from traffic_private.attempt where id=job and attempted=ms and success=0) then return false;end if;
   select * into strict c from traffic_jobs.catalog where id=job;
   select decrypted_secret into strict credential from vault.decrypted_secrets where name='gw_traffic_its';
-  perform traffic_jobs.http_reset_curlopt();
-  perform traffic_jobs.http_set_curlopt('CURLOPT_TIMEOUT_MS','18000');
+  perform extensions.http_reset_curlopt();
+  perform extensions.http_set_curlopt('CURLOPT_CONNECTTIMEOUT_MS','12000');
+  perform extensions.http_set_curlopt('CURLOPT_TIMEOUT_MS','18000');
   raw:=traffic_jobs.pull(c,stamp,credential,'ex');
   if job='camera' then raw:=raw||traffic_jobs.pull(c,stamp,credential,'its');end if;
-  perform traffic_jobs.http_reset_curlopt();
+  perform extensions.http_reset_curlopt();
   data:=traffic_jobs.normalize(job,raw,stamp);
   if position(lower(credential) in lower(data::text))>0 then raise exception '인증값 포함';end if;
   perform pg_advisory_xact_lock(48210492);
@@ -88,8 +89,38 @@ begin
   update traffic_private.attempt set success=1 where id=job and attempted=ms;
   return true;
 exception when others then
-  perform traffic_jobs.http_reset_curlopt();
+  perform extensions.http_reset_curlopt();
   return false;
+end$$;
+
+-- Supabase의 관리형 HTTP는 extensions에 고정된다. 기관 외부로 리디렉션하지 않는다.
+create or replace function traffic_jobs.ready(ms bigint)
+returns boolean language plpgsql set search_path=pg_catalog,extensions as $$
+declare
+  last_check bigint;
+  ok boolean;
+  response integer;
+begin
+  if pg_database_size(current_database())>=420000000 then return false;end if;
+  select checked_at,reachable into strict last_check,ok from traffic_jobs.link;
+  if ok then return true;end if;
+  -- 연결이 끊긴 동안에는 서비스별 예산을 건드리지 않고 매시간 한 번만 확인한다.
+  if ms<last_check+3600000 then return false;end if;
+  update traffic_jobs.link set checked_at=ms where not reachable and checked_at=last_check;
+  if not found then return false;end if;
+  begin
+    perform extensions.http_reset_curlopt();
+    perform extensions.http_set_curlopt('CURLOPT_CONNECTTIMEOUT_MS','12000');
+    perform extensions.http_set_curlopt('CURLOPT_TIMEOUT_MS','18000');
+    select status into strict response from extensions.http_get('https://openapi.its.go.kr:9443/eventInfo?getType=json');
+    -- 인증값 없는 요청에 대한 공식 서비스의 인증 요구 응답을 구분한다.
+    ok:=coalesce(response=401,false);
+  exception when others then
+    ok:=false;
+  end;
+  perform extensions.http_reset_curlopt();
+  update traffic_jobs.link set reachable=ok where checked_at=ms;
+  return ok;
 end$$;
 
 create or replace procedure traffic_jobs.tick() language plpgsql as $$
@@ -97,9 +128,14 @@ declare
   ms bigint:=floor(extract(epoch from clock_timestamp())*1000);
   job text;
 begin
+  if not traffic_jobs.ready(ms) then return;end if;
   job:=traffic_jobs.reserve(ms);
   if job is null then return;end if;
   commit;
-  if not traffic_jobs.work(job,ms) then raise exception '교통 갱신 실패 · 기존 수집본 유지';end if;
+  if not traffic_jobs.work(job,ms) then
+    update traffic_jobs.link set reachable=false,checked_at=ms where checked_at<=ms;
+    commit;
+    raise exception '교통 갱신 실패 · 기존 수집본 유지';
+  end if;
 end$$;
 revoke execute on all routines in schema traffic_jobs from public,anon,authenticated,service_role,geo_traffic_sync;

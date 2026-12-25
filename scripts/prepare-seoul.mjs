@@ -15,7 +15,7 @@ const build=new URL('../build/',import.meta.url)
 mkdirSync(build,{recursive:true})
 const write=(name,body)=>writeFileSync(new URL(name,build),body+'\n','utf8')
 write('traffic-main.sql',main)
-write('traffic-install.txt','begin;\n'+read('seoul-modules')+'\n'+main+'\ncommit;\n'+
+write('traffic-install.txt','\uFEFFbegin;\n'+read('seoul-modules')+'\n'+main+'\ncommit;\n'+
   "select count(*) as jobs from traffic_jobs.catalog;")
-write('traffic-schedule.txt',read('seoul-schedule'))
+write('traffic-schedule.txt','\uFEFF'+read('seoul-schedule'))
 console.log('서울 수집과 조회 SQL 생성',catalog.length)

@@ -24,6 +24,22 @@ test('임시 DB에서 전용 역할의 최초 등록과 실제 예약 절차, �
   await sql`insert into traffic_private.snapshot select id,${now}::bigint-case when id='event' then 4000000 else 0 end,'{"items":[]}' from traffic_jobs.catalog`
   await sql`insert into traffic_private.attempt select id,at,1 from traffic_private.snapshot`
   await sql`select set_config('test.fixture','{"header":{"resultCode":0},"body":{"totalCount":1,"items":[{"coordX":127,"coordY":37,"eventType":"사고"}]}}',false)`
+  await sql`select set_config('test.probe','503',false)`
+  await sql.unsafe('call traffic_jobs.tick()')
+  const [pending]=await sql`select (select count(*)::int from traffic_private.budget) as consumed,checked_at::float8 as at,reachable from traffic_jobs.link`
+  assert.equal(pending.consumed,0)
+  assert.equal(pending.reachable,false)
+  assert(pending.at>=now)
+  const [before]=await sql`select board_api.gw_traffic(${token}::text,'versions') as meta, board_api.gw_traffic(${token}::text,'event') as detail`
+  assert.deepEqual(before.meta.event,[now-4000000,true])
+  assert.equal(before.meta.safe[1],false)
+  assert.equal(before.detail.previous,true)
+  assert.equal(before.detail.at,before.meta.event[0])
+  await sql`select set_config('test.probe','401',false)`
+  await sql.unsafe('call traffic_jobs.tick()')
+  const [wait]=await sql`select reachable from traffic_jobs.link`
+  assert.equal(wait.reachable,false)
+  await sql`update traffic_jobs.link set checked_at=checked_at-3600000`
   await sql.unsafe('call traffic_jobs.tick()')
   const [a]=await sql`select board_api.gw_traffic(${token}::text,'event') as result`
   assert.equal(a.result.previous,false)

@@ -7,6 +7,12 @@ create table if not exists traffic_jobs.catalog(
 create table if not exists traffic_jobs.reader(
   singleton boolean primary key check(singleton),guard_hash text not null check(guard_hash ~ '^[a-f0-9]{64}$')
 );
+-- 첫 연결과 통신 장애 후에는 인증값을 보내기 전에 공식 주소의 응답을 확인한다.
+create table if not exists traffic_jobs.link(
+  singleton boolean primary key check(singleton),checked_at bigint not null,reachable boolean not null
+);
+insert into traffic_jobs.link values(true,0,false) on conflict do nothing;
+alter table traffic_jobs.link enable row level security;
 alter table traffic_jobs.reader enable row level security;
 alter table traffic_jobs.catalog enable row level security;
 revoke all on all tables in schema traffic_jobs from public,anon,authenticated,service_role,geo_traffic_sync;
@@ -31,7 +37,14 @@ begin
   insert into traffic_jobs.reader values(true,p_hash);
 end$$;
 revoke all on function traffic_private.install_traffic(text,text) from public,anon,authenticated,service_role;
-grant execute on function traffic_private.install_traffic(text,text) to geo_traffic_sync;
+-- 갱신 적용 시 회수했던 최초 등록 권한이 다시 열리지 않게 한다.
+do $$begin
+  if not exists(select from traffic_jobs.reader) then
+    grant execute on function traffic_private.install_traffic(text,text) to geo_traffic_sync;
+  else
+    revoke execute on function traffic_private.install_traffic(text,text) from geo_traffic_sync;
+  end if;
+end$$;
 
 -- 서울의 월별 사용량과 진행 중인 예약을 먼저 확정한다. 이미 끝난 시점으로 되돌리지 않는다.
 create or replace function traffic_jobs.reserve(ms bigint)
