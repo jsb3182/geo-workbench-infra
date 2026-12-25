@@ -1,11 +1,12 @@
 import {openStore,runBatch,collect} from './traffic-db.mjs'
 import {dump,seal,verifyTransfer} from './transfer.mjs'
-import {writeFileSync,renameSync} from 'node:fs'
+import {existsSync,writeFileSync,renameSync} from 'node:fs'
 import {setTimeout as pause} from 'node:timers/promises'
 
 const [path,target]=process.argv.slice(2)
 const key=process.env.ITS_API_KEY?.trim()
 if(!path||!target||!/^[a-f\d]{32}$/i.test(key||''))throw Error('적재 설정 누락')
+if(!existsSync(path))throw Error('기존 교통 DB가 없어 사용량을 확인할 수 없습니다.')
 const db=openStore(path)
 try{
   let failures=0

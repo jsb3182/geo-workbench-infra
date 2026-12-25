@@ -74,6 +74,22 @@ test('불완전한 수집본으로 전송 파일이나 배포 조각을 교체�
       return spawnSync(process.execPath,['--disable-warning=ExperimentalWarning','--permission','--allow-fs-read=*',
         '--allow-fs-write='+dir,'--import',preload,path,...args],{encoding:'utf8',env:{ITS_API_KEY:key,SystemRoot:process.env.SystemRoot||''}})
     }
+    // 확인 전용 실행은 외부 프로세스 없이 기존 DB와 전송본을 대조해야 한다.
+    const check=()=>run('send-traffic',target,'--store',dbPath,'--verify-only')
+    const valid=check()
+    assert.equal(valid.status,0)
+    assert.match(valid.stdout,/일치 167/)
+    db.exec("UPDATE traffic_budget SET calls=calls+1 WHERE layer='flow'")
+    const mismatch=check()
+    assert.equal(mismatch.status,1)
+    assert.match(mismatch.stderr,/기존 DB와 전송본이 일치하지 않습니다/)
+    assert.ok(!(mismatch.stdout+mismatch.stderr).includes(key))
+    db.exec("UPDATE traffic_budget SET calls=calls-1 WHERE layer='flow'")
+    const absent=join(dir,'absent.sqlite')
+    const missing=run('refresh-traffic',absent,target)
+    assert.equal(missing.status,1)
+    assert.equal(existsSync(absent),false)
+    assert.equal(readFileSync(target,'utf8'),previous)
     // 잘못된 167건과 누락된 166건 모두 운영 수신기가 거부한다.
     for(const alter of [
       "update traffic_snapshot set body='{\"items\":[]}' where id='camera'",
