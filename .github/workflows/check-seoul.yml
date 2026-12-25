@@ -1,13 +1,32 @@
 name: 서울 DB 지도 응답 확인
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows: ['웹과 API 배포']
+    branches: [main]
+    types: [completed]
   push:
-    branches: [main, 'feature/seoul-its-*']
-    paths: [scripts/read-traffic.mjs, scripts/remote-row.mjs, scripts/check-seoul.mjs, supabase/seoul-*.sql, supabase/functions/seoul-its/**, tests/check-seoul*.test.mjs, .github/workflows/check-seoul.yml]
+    branches: [main, 'feature/seoul-its-*', 'feature/seoul-traffic-*']
+    paths: [scripts/check-live-traffic.mjs, tests/check-live-traffic.test.mjs, scripts/read-traffic.mjs, scripts/remote-row.mjs, scripts/check-seoul.mjs, supabase/seoul-*.sql, supabase/functions/seoul-its/**, tests/check-seoul*.test.mjs, .github/workflows/check-seoul.yml]
 permissions:
   contents: read
 jobs:
+  live:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: 기존 운영 주소의 교통 시각과 응답 보호 정책 재확인
+        run: node scripts/check-live-traffic.mjs
   edge:
+    if: github.event_name != 'workflow_run'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -19,10 +38,10 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - name: 운영 설정 없이 서울 리전과 단일 허용 시험
-        run: node --test tests/check-seoul-edge.test.mjs
+        run: node --test tests/check-seoul-edge.test.mjs tests/check-live-traffic.test.mjs
   read:
     needs: edge
-    if: github.repository == 'jsb3182/geo-workbench-infra' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'workflow_run' && github.repository == 'jsb3182/geo-workbench-infra' && github.ref == 'refs/heads/main'
     environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 4
