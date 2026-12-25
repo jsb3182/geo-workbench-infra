@@ -38,8 +38,13 @@ export async function remoteRow(id,env,http,cache=globalThis.caches?.default){
   const hit=await cache?.match(path).catch(()=>null)
   if(hit)return hit
   const res=await http(rpc,{method:'POST',headers:{apikey:key,'Content-Type':'application/json','Content-Profile':'board_api'},
-    body:JSON.stringify({p_id:id,p_guard:await mapGuard(gate)}),credentials:'omit',redirect:'error',signal:AbortSignal.timeout(6500)})
-  if(res.status!==200||!/^application\/json(?:\s*;|$)/i.test(res.headers.get('content-type'))||
+    // Pages의 이전 호환 날짜에서도 3xx를 따라가지 않는다. 방문자의 요청 헤더는 복사하지 않는다.
+    body:JSON.stringify({p_id:id,p_guard:await mapGuard(gate)}),redirect:'manual',signal:AbortSignal.timeout(6500)})
+  if(res.status!==200){
+    await res.body?.cancel().catch(()=>{})
+    throw Error()
+  }
+  if(!/^application\/json(?:\s*;|$)/i.test(res.headers.get('content-type'))||
     Number(res.headers.get('content-length'))>8000000)throw Error()
   const data=await res.json()
   if(!valid(data,id))throw Error()

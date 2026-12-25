@@ -12,7 +12,8 @@ test('서울 저장본만 조회하고 쿠키, 게시판 인증값, 질의 원�
   const read=async(url,init)=>{
     count++
     assert.equal(url,'https://zuthutyiuxhrduypdiay.supabase.co/rest/v1/rpc/gw_traffic')
-    assert.equal(init.redirect,'error')
+    assert.equal(init.redirect,'manual')
+    assert.equal('credentials' in init,false)
     assert.equal(new Headers(init.headers).get('content-profile'),'board_api')
     assert.doesNotMatch(JSON.stringify(init),/private=test|dddddddddddddddddddd/)
     const body=JSON.parse(init.body)
@@ -30,6 +31,33 @@ test('서울 저장본만 조회하고 쿠키, 게시판 인증값, 질의 원�
   assert.equal((await get('event',read,condition)).status,304)
   at++
   assert.equal((await get('event',read,condition)).status,200)
+})
+test('리디렉션 제한을 지원하지 않는 구형 런타임에서도 쿠키 없이 변경 시각을 조회한다',async()=>{
+  let calls=0
+  const v={camera:[6,false],event:[4,true],safe:[5,false]}
+  const legacy=async(url,init)=>{
+    if(init.redirect!=='manual'||'credentials' in init)throw TypeError('호환되지 않는 요청 옵션')
+    assert.deepEqual([...new Headers(init.headers).keys()],['apikey','content-profile','content-type'])
+    calls++
+    return Response.json(v)
+  }
+  const response=await get('versions',legacy)
+  assert.equal(response.status,200)
+  assert.deepEqual(await response.json(),v)
+  assert.equal(calls,1)
+})
+test('서버는 리디렉션을 따르지 않으며 정상 형식의 본문이 있어도 3xx를 거부한다',async()=>{
+  for(const status of [301,302,303,307,308]){
+    const modes=[]
+    const redirected=await get('versions',async(url,init)=>{
+      modes.push(init.redirect)
+      return Response.json({camera:[6,false],event:[4,true],safe:[5,false]},
+        {status,headers:{Location:'https://example.invalid/not-allowed'}})
+    })
+    assert.deepEqual(modes,['manual'])
+    assert.equal(redirected.status,503)
+    assert.equal(await redirected.text(),'')
+  }
 })
 test('원격 장애 시 마지막 게시본만 이전 자료로 제공하고 버전은 지어내지 않는다',async()=>{
   const offline=async()=>new Response('',{status:503})
