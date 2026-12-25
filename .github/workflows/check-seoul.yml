@@ -1,0 +1,29 @@
+name: 서울 DB 지도 응답 확인
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [scripts/read-traffic.mjs, scripts/remote-row.mjs, scripts/check-seoul.mjs, supabase/seoul-*.sql, .github/workflows/check-seoul.yml]
+permissions:
+  contents: read
+jobs:
+  read:
+    if: github.repository == 'jsb3182/geo-workbench-infra' && github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: 운영 설정을 읽기 전에 모의 조회와 차단 시험
+        run: node --test --test-reporter=dot tests/remote-map.test.mjs tests/check-seoul.test.mjs
+      - name: 인증·시각·계층별 응답 확인
+        env:
+          BOARD_GATE: ${{ secrets.BOARD_GATE }}
+          BOARD_PUBLISHABLE: ${{ secrets.BOARD_PUBLISHABLE }}
+        run: node scripts/check-seoul.mjs

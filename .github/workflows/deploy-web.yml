@@ -2,6 +2,10 @@ name: 웹과 API 배포
 on:
   workflow_dispatch:
     inputs:
+      publish_existing_site:
+        description: '기존 Cloudflare 주소에 게시할 때만 선택'
+        type: boolean
+        default: false
       refresh_roads:
         description: '공개 도로망을 새로 생성'
         type: boolean
@@ -143,7 +147,8 @@ jobs:
     uses: ./.github/workflows/check-postgis.yml
   publish:
     needs: [verify, postgis, national]
-    if: github.ref == 'refs/heads/main' && vars.ENABLE_DEPLOY == 'true' && needs.verify.outputs.revision != ''
+    # GitHub 및 서울 DB 배포와 기존 외부 호스트 게시를 분리한다.
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_existing_site && github.ref == 'refs/heads/main' && vars.ENABLE_DEPLOY == 'true' && needs.verify.outputs.revision != ''
     timeout-minutes: 25
     runs-on: ubuntu-latest
     environment: production
