@@ -2,12 +2,26 @@ name: 서울 DB 지도 응답 확인
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths: [scripts/read-traffic.mjs, scripts/remote-row.mjs, scripts/check-seoul.mjs, supabase/seoul-*.sql, .github/workflows/check-seoul.yml]
+    branches: [main, 'feature/seoul-its-*']
+    paths: [scripts/read-traffic.mjs, scripts/remote-row.mjs, scripts/check-seoul.mjs, supabase/seoul-*.sql, supabase/functions/seoul-its/**, tests/check-seoul*.test.mjs, .github/workflows/check-seoul.yml]
 permissions:
   contents: read
 jobs:
+  edge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: 운영 설정 없이 서울 리전과 단일 허용 시험
+        run: node --test tests/check-seoul-edge.test.mjs
   read:
+    needs: edge
     if: github.repository == 'jsb3182/geo-workbench-infra' && github.ref == 'refs/heads/main'
     environment: production
     runs-on: ubuntu-latest
