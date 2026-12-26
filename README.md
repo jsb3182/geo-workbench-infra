@@ -155,6 +155,12 @@ select has_schema_privilege('anon','traffic_private','usage') as anon_access,
        has_schema_privilege('authenticated','traffic_private','usage') as user_access;
 ```
 
+### 운영 지도와 수집 지연 구분
+
+- [운영 주소 검사](scripts/check-live-traffic.mjs)는 저장소 루트에서 `node scripts/check-live-traffic.mjs`로 실행한다. 비밀값 없이 세 레이어의 변경 시각, 돌발 본문·캐시 재검증, 주의운전과 CCTV의 142번 타일, 서울 도심·부산·제주 소통과 1번 예측 구간을 확인한다. 한 차례에 지도 서버로 GET 9회를 보낸다. ITS를 호출하거나 운영 DB에 쓰지 않는다.
+- [서울 DB 검사](scripts/check-seoul.mjs)는 기존 GitHub 운영 환경에서 잘못된 인증값의 거절을 먼저 확인한다. 이후 공개 사이트와 동일한 표본과 규칙으로 지도 응답을 확인한다. 타일·권역·시각 불일치, 예상 밖 필드, 잘못된 캐시 정책이나 응답 형식은 실패다. 정상 응답의 0건은 허용한다.
+- 이전 자료 표시가 있거나 서울 수집 주기가 지났으면 해당 표본을 GitHub 경고로 남긴다. 돌발은 1시간, 주의운전·CCTV는 6시간, 소통은 24시간, 예측은 144시간이다. 상태와 수집 시각이 일치하는 이전 자료도 화면에 제공할 수 있다. 검사 성공은 새 자료가 수집됐음을 보장하지 않는다. [서울 예약 이력과 전체 수집본 대조](https://github.com/jsb3182/gis_search_retry_2/blob/main/docs/seoul-traffic.md)에서 실제 수집 여부를 확인한다.
+
 ### 검증 및 장애 대응
 
 - 2026-12-13 원본 기준으로 스냅샷 167개, 시도 167개, 사용량 5개, 공간점 11,395개다. 두 접근 결과 모두 false여야 한다. 수집 시각에 따라 분포와 점 수가 달라진다.

@@ -7,7 +7,7 @@ on:
     types: [completed]
   push:
     branches: [main, 'feature/seoul-its-*', 'feature/seoul-traffic-*']
-    paths: [scripts/check-live-traffic.mjs, tests/check-live-traffic.test.mjs, scripts/read-traffic.mjs, scripts/remote-row.mjs, scripts/check-seoul.mjs, supabase/seoul-*.sql, supabase/functions/seoul-its/**, tests/check-seoul*.test.mjs, .github/workflows/check-seoul.yml]
+    paths: [scripts/traffic-keys.mjs, scripts/traffic-model.mjs, scripts/prepare-seoul.mjs, scripts/check-live-traffic.mjs, tests/check-live-traffic.test.mjs, scripts/read-traffic.mjs, scripts/remote-row.mjs, scripts/check-seoul.mjs, supabase/seoul-*.sql, supabase/functions/seoul-its/**, tests/check-seoul*.test.mjs, .github/workflows/check-seoul.yml]
 permissions:
   contents: read
 jobs:
@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - name: 기존 운영 주소의 교통 시각과 응답 보호 정책 재확인
+      - name: 공개 지도 5종의 본문·시각·보호 정책과 수집 지연 확인
         run: node scripts/check-live-traffic.mjs
   edge:
     if: github.event_name != 'workflow_run'
@@ -37,7 +37,7 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - name: 운영 설정 없이 서울 리전과 단일 허용 시험
+      - name: 운영 설정 없이 서울 리전과 교통 5종·수집 지연 검사
         run: node --test tests/check-seoul-edge.test.mjs tests/check-live-traffic.test.mjs
   read:
     needs: edge
