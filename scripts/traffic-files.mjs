@@ -1,11 +1,9 @@
 import {mkdirSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {jobs} from './traffic-model.mjs'
+import {jobs,slot} from './traffic-model.mjs'
+export {slot}
 
 const keys=new Set(jobs.map(j=>j.id))
-export function slot(x,y){
-  return Math.floor((y-32.75)*2)*17+Math.floor((x-123.75)*2)
-}
 export function writeRows(rows,dir){
   mkdirSync(dir,{recursive:true})
   const write=(id,value)=>writeFileSync(join(dir,id+'.json'),JSON.stringify(value))
