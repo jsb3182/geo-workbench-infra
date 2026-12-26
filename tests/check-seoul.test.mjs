@@ -20,7 +20,11 @@ const fake=(fault='')=>async (url,options)=>{
   return Response.json({at:p_id.startsWith('camera-')?3:1,previous:false,items:[]})
 }
 test('다섯 종류가 검증된 경우에만 직전 자료와 시각을 보고한다',async()=>{
-  assert.deepEqual(await checkSeoul(env,fake()),{at:5,previous:true,events:0})
+  const warnings=[]
+  assert.deepEqual(await checkSeoul(env,fake(),m=>warnings.push(m)),{at:5,previous:true,events:0})
+  assert.equal(warnings.length,1)
+  assert.match(warnings[0],/돌발 이전 자료/)
+  assert.doesNotMatch(warnings[0],/sb_publishable|https?:|[a-f0-9]{32}/)
 })
 for(const fault of ['timeout','open','changed'])test('운영 검증을 통과시키지 않는 조건 '+fault,async()=>{
   await assert.rejects(checkSeoul(env,fake(fault)))
