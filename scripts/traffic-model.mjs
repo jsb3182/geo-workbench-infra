@@ -7,6 +7,11 @@ export const jobs=[
   ...sections.map(code=>({layer:'forecast',code,id:'forecast-'+code,period:144}))
 ]
 
+// 서울 자동 수집의 돌발 재조회 주기만 국내 수동 수집과 다르다.
+export function seoulPeriod({layer,period}){
+  return layer==='event'?1:period
+}
+
 export function valid(job,data){
   if(job.layer==='forecast')return /^\d{8}$/.test(data?.date)&&/^(?:[01]\d|2[0-3])$/.test(data.hour)
     &&[data.main,data.detour].every(n=>n===null||Number.isFinite(n)&&n>=0&&n<=250)
@@ -64,19 +69,47 @@ export function checkBody(job,data,tiled=false){
     }
   }
 }
+
+function validStamp(value,now){
+  return Number.isSafeInteger(value)&&value>0&&value<=now+300000
+}
+
+// 서울 DB 응답과 운영 주소에서 같은 필드·시각·타일 경계를 검사한다.
+export function checkMapRow(id,value,now=Date.now()){
+  ensure(value&&typeof value==='object')
+  if(id==='versions'){
+    ensure(Object.keys(value).length===3)
+    for(const layer of ['event','safe','camera']){
+      const pair=value[layer]
+      ensure(Array.isArray(pair)&&pair.length===2&&validStamp(pair[0],now)&&typeof pair[1]==='boolean')
+    }
+    return
+  }
+  const {at,previous,...body}=value
+  const tile=/^(safe|camera)-(\d+)$/.exec(id)
+  const job=byId.get(tile?tile[1]:id)
+  ensure(job&&validStamp(at,now)&&typeof previous==='boolean')
+  checkBody(job,body,!!tile)
+  if(tile)ensure(body.items.every(p=>slot(p.x,p.y)===Number(tile[2])))
+  return job
+}
+
+export function slot(x,y){
+  return Math.floor((y-32.75)*2)*17+Math.floor((x-123.75)*2)
+}
+
 export function checkBatch({records,attempts,stats}){
-  const now=Date.now()+300000
-  const stamp=n=>Number.isSafeInteger(n)&&n>0&&n<=now
+  const now=Date.now()
   const at=new Map()
   for(const row of records){
     const job=byId.get(row.id)
-    ensure(job&&!at.has(row.id)&&stamp(row.at))
+    ensure(job&&!at.has(row.id)&&validStamp(row.at,now))
     at.set(row.id,row.at)
     checkBody(job,JSON.parse(row.body))
   }
   ensure(at.size===jobs.length)
   for(const a of attempts){
-    ensure(stamp(a.attempted)&&a.attempted>=at.get(a.id)&&[0,1].includes(a.success))
+    ensure(validStamp(a.attempted,now)&&a.attempted>=at.get(a.id)&&[0,1].includes(a.success))
     at.delete(a.id)
   }
   ensure(!at.size)

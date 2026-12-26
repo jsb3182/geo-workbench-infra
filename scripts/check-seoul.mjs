@@ -2,14 +2,11 @@ import {pathToFileURL} from 'node:url'
 import {onRequest} from './read-traffic.mjs'
 import {remoteRow} from './remote-row.mjs'
 import {ensure} from './traffic-model.mjs'
+import {checkLive} from './check-live-traffic.mjs'
 
-// 운영 핸들러에 고정된 공개 조회만 전달한다. 브라우저, 복구 파일, DB 계정과 기관 키는 사용하지 않는다.
-const origin='https://geo-workbench-33r.pages.dev'
-export async function checkSeoul({BOARD_GATE,BOARD_PUBLISHABLE},http=fetch){
+// 운영 핸들러에 고정된 공개 조회만 전달한다. 복구 파일, DB 계정과 기관 키는 사용하지 않는다.
+export async function checkSeoul({BOARD_GATE,BOARD_PUBLISHABLE},http=fetch,warn){
   const env={BOARD_GATE,BOARD_PUBLISHABLE}
-  const query=(path,etag)=>onRequest({request:new Request(origin+path,{headers:{
-    'sec-fetch-site':'same-origin',referer:origin+'/','x-map-client':'geo-workbench',...(etag?{'if-none-match':etag}:{})
-  }}),env},http)
   // 오인증 응답은 값이 없는 성공 응답이어야 한다. 서버 장애를 권한 검사 통과로 세지 않는다.
   let refused=false
   try{
@@ -23,25 +20,9 @@ export async function checkSeoul({BOARD_GATE,BOARD_PUBLISHABLE},http=fetch){
     },null)
   }catch{}
   ensure(refused)
-  const read=async path=>{
-    const r=await query(path)
-    ensure(r.status===200&&r.headers.get('cache-control')==='private, no-store'&&
-      r.headers.get('cross-origin-resource-policy')==='same-origin'&&r.headers.get('x-content-type-options')==='nosniff')
-    return {body:await r.json(),etag:r.headers.get('etag')}
-  }
-  const {body:v}=await read('/map-layers?layer=versions')
-  const eventPath='/map-layers?layer=event'
-  const {body:e,etag}=await read(eventPath)
-  ensure(e.at===v.event[0]&&e.previous===v.event[1]&&etag)
-  ensure((await query(eventPath,etag)).status===304)
-  for(const layer of ['camera','safe']){
-    const {body}=await read('/map-layers?layer='+layer+'&tile=142')
-    ensure(body.at===v[layer][0]&&body.previous===v[layer][1])
-  }
-  for(const path of ['/traffic?zone=seoul','/traffic?zone=busan','/traffic?zone=jeju','/map-layers?layer=forecast&section=1']){
-    await read(path)
-  }
-  return {at:e.at,previous:e.previous,events:e.items.length}
+  const query=(url,options)=>onRequest({request:new Request(url,options),env},http)
+  const {at,previous,count}=await checkLive(query,warn)
+  return {at,previous,events:count}
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
