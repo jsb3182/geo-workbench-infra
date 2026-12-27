@@ -16,7 +16,7 @@ on:
     types: [deploy-web]
   push:
     branches: [main]
-    paths: [.github/workflows/deploy-web.yml, .github/workflows/korea-cache.yml, scripts/check-national.mjs, scripts/check-settlements.mjs, scripts/korea_terrain.py, scripts/korea_buildings.py, scripts/korea_public.py, scripts/korea_heights.py, .github/workflows/check-postgis.yml, scripts/check-web-bundle.mjs, scripts/prepare-chat-model.mjs, scripts/check-public.mjs, scripts/check-board.mjs, scripts/check-java-service.mjs, scripts/deliver-java.mjs, scripts/seoul_hook.py, scripts/configure-board.mjs, functions/board-feed.js, compose.yaml]
+    paths: [.github/workflows/deploy-web.yml, .github/workflows/korea-cache.yml, scripts/check-national.mjs, scripts/check-settlements.mjs, scripts/korea_terrain.py, scripts/korea_buildings.py, scripts/korea_public.py, scripts/korea_heights.py, .github/workflows/check-postgis.yml, scripts/check-web-bundle.mjs, scripts/prepare-chat-model.mjs, scripts/check-public.mjs, scripts/check-board.mjs, scripts/check-java-service.mjs, scripts/deliver-java.mjs, scripts/seoul_hook.py, scripts/configure-board.mjs, functions/board-feed.js, functions/inspection-history.js, compose.yaml]
 permissions:
   contents: read
 concurrency:
@@ -64,7 +64,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: 등록 주소와 지도 설정의 접근 범위 검사
         if: steps.web.outputs.revision != ''
-        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/board-feed.test.mjs tests/check-board.test.mjs tests/configure-board.test.mjs tests/traffic.test.mjs tests/map-layers.test.mjs tests/traffic-db.test.mjs tests/database-boundaries.test.mjs tests/transfer.test.mjs tests/snapshot.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs tests/notify-search.test.mjs tests/check-public.test.mjs tests/web-bundle.test.mjs tests/chat-model.test.mjs tests/java-service.test.mjs tests/deliver-java.test.mjs
+        run: node --test --test-reporter=dot tests/map-config.test.mjs tests/board-feed.test.mjs tests/inspection-history.test.mjs tests/check-board.test.mjs tests/configure-board.test.mjs tests/traffic.test.mjs tests/map-layers.test.mjs tests/traffic-db.test.mjs tests/database-boundaries.test.mjs tests/transfer.test.mjs tests/snapshot.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs tests/notify-search.test.mjs tests/check-public.test.mjs tests/web-bundle.test.mjs tests/chat-model.test.mjs tests/java-service.test.mjs tests/deliver-java.test.mjs
       - name: 서울 수신기 인증과 실패 복구 모의 검증
         if: steps.web.outputs.revision != ''
         run: python3 -B -m unittest discover -s tests -p test_seoul_hook.py -q
