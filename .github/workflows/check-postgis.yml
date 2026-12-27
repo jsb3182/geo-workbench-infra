@@ -3,7 +3,7 @@ on:
   workflow_call:
   push:
     branches: [develop, 'refactor/**', 'feature/**']
-    paths: [scripts/**, tests/**, functions/**, supabase/functions/api/**, supabase/traffic.sql, supabase/seoul-*.sql, supabase/board.sql, supabase/board-notices.sql, .github/workflows/check-postgis.yml]
+    paths: [scripts/**, tests/**, functions/**, supabase/functions/api/**, supabase/traffic.sql, supabase/seoul-*.sql, supabase/board.sql, supabase/inspection.sql, supabase/board-notices.sql, .github/workflows/check-postgis.yml]
 permissions:
   contents: read
 jobs:
@@ -43,6 +43,8 @@ jobs:
           printf "alter role geo_traffic_sync login password '%s';\n" "$TEST_TRAFFIC_PASS" | psql -Xq -v ON_ERROR_STOP=1
           psql -Xq -v ON_ERROR_STOP=1 -c 'create database gw_board_test template template0;'
           TEST_BOARD_PORT="$TEST_TRAFFIC_PORT" TEST_BOARD_PASS="$POSTGRES_PASSWORD" node --test --test-reporter=dot tests/board-postgres.test.mjs
+          psql -Xq -v ON_ERROR_STOP=1 -c 'create database gw_fire_test template template0;'
+          TEST_BOARD_PORT="$TEST_TRAFFIC_PORT" TEST_BOARD_PASS="$POSTGRES_PASSWORD" node --test --test-reporter=dot tests/inspection-postgres.test.mjs
           node scripts/prepare-seoul.mjs
           psql -Xq -v ON_ERROR_STOP=1 -c 'create database gw_traffic_fixture template template0;'
           psql -Xq -v ON_ERROR_STOP=1 -d gw_traffic_fixture -c 'create extension postgis;'
