@@ -63,3 +63,20 @@ test('만료와 수정 충돌을 구별하고 서버 오류, 리디렉션과 비
     assert.equal(await res.text(),'')
   }
 })
+
+test('로그인을 연 동일 출처에는 공개용 키만 보내고 비밀값·미설정·타 출처를 차단한다',async()=>{
+  const get=(values,extra={})=>onRequest({env:values,request:new Request(url,{headers:{'X-Map-Client':'geo-workbench',
+    'Sec-Fetch-Site':'same-origin',...extra}})},()=>assert.fail('설정이 DB 조회를 실행하면 안 됩니다.'))
+  const r=await get(env)
+  assert.equal(r.status,200)
+  assert.match(r.headers.get('cache-control'),/no-store/)
+  assert.deepEqual(await r.json(),{key:env.BOARD_PUBLISHABLE})
+  for(const payload of [{}, {...env,BOARD_PUBLISHABLE:'sb_secret_'+randomUUID()},{...env,BOARD_PUBLISHABLE:env.BOARD_GATE}]){
+    const bad=await get(payload)
+    assert.equal(bad.status,503)
+    assert.equal(await bad.text(),'')
+  }
+  assert.equal((await get(env,{'Sec-Fetch-Site':'cross-site'})).status,404)
+  assert.equal((await get(env,{'X-Map-Client':''})).status,404)
+  assert.equal((await get(env,{Origin:'https://example.org'})).status,404)
+})

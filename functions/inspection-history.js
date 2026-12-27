@@ -44,10 +44,13 @@ function visible(row){
 }
 export async function onRequest({request,env},http=fetch){
   const h=request.headers
-  if(request.url!==site+'/inspection-history'||request.method!=='POST'||h.get('origin')!==site||
+  const config=request.method==='GET'
+  if(request.url!==site+'/inspection-history'||(!config&&request.method!=='POST')||
+    ((!config||h.has('origin'))&&h.get('origin')!==site)||
     h.get('sec-fetch-site')!=='same-origin'||h.get('x-map-client')!=='geo-workbench')return reply(404)
   const gate=env?.BOARD_GATE,key=env?.BOARD_PUBLISHABLE
   if(!hex(gate)||!/^sb_publishable_[\w-]{10,200}$/.test(key))return reply(503)
+  if(config)return reply(200,{key})
   const authorization=h.get('authorization')
   if(!authorization||authorization.length>8192||!/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(authorization))return reply(401)
   const op=await read(request).catch(()=>null)
