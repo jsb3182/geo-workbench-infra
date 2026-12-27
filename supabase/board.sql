@@ -43,7 +43,8 @@ begin
     or exists (select from pg_class where relnamespace='board_api'::regnamespace)
     or exists (select from pg_proc where pronamespace='board_api'::regnamespace
       and oid is distinct from to_regprocedure('board_api.gw_board(text,text,jsonb)')
-      and not (oid is not distinct from to_regprocedure('board_api.gw_traffic(text,text)')
+      and not ((oid is not distinct from to_regprocedure('board_api.gw_inspection(text,jsonb)')
+        or oid is not distinct from to_regprocedure('board_api.gw_traffic(text,text)'))
         and proowner=current_user::regrole and prosecdef and prorettype='jsonb'::regtype))
   then raise exception '운영 함수 전용 스키마 확인 필요'; end if;
   if to_regprocedure('public.gw_board(text,text,jsonb)') is not null then
@@ -52,6 +53,13 @@ begin
 end
 $isolate$;
 grant usage on schema board_api to anon;
+do $inspection$
+begin
+  if to_regprocedure('board_api.gw_inspection(text,jsonb)') is not null then
+    grant usage on schema board_api to authenticated;
+  end if;
+end
+$inspection$;
 
 -- 서버에서 검증한 소유자 해시만 받는다. 게이트 설정 전에는 읽기도 허용하지 않는다.
 create or replace function board_api.gw_board(p_gate text,p_owner text,p_payload jsonb)

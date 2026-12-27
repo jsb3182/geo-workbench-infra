@@ -12,7 +12,7 @@
 
 ## Data API 공개 범위
 
-이 프로젝트는 [Data API의 전용 스키마](https://supabase.com/docs/guides/api/using-custom-schemas)로 `board_api`만 지정한다. 이 스키마에는 테이블이 없고 함수 하나만 있다. 일반 방문자가 사용할 수 있는 DB 역할은 스키마 사용과 게시판 함수 실행만 허용한다. `board_private`, 교통 스키마와 `public`은 공개 목록에 넣지 않는다. 다른 API가 이미 연결된 프로젝트의 목록을 덮어쓰지 않는다.
+이 프로젝트는 [Data API의 전용 스키마](https://supabase.com/docs/guides/api/using-custom-schemas)로 `board_api`만 지정한다. 이 스키마에는 테이블이 없다. 게시판·교통 조회와 [개인 점검 이력](inspection.md)은 함수별 권한을 분리한다. 게시판 함수는 기존 익명 역할과 서버 게이트를 사용한다. 점검 함수에는 인증된 세션과 서버 게이트가 모두 필요하다. `board_private`, 교통 스키마와 `public`은 공개 목록에 넣지 않는다. 다른 API가 이미 연결된 프로젝트의 목록을 덮어쓰지 않는다.
 
 - Data API를 끈 프로젝트에서는 [스키마 캐시 오류](https://supabase.com/kb/troubleshooting/schema-pg_pgrst_no_exposed_schemas-does-not-exist)가 발생할 수 있다. 먼저 SQL로 전용 스키마와 권한을 점검한다. 활성화 전에 [PostgREST의 허용 스키마](https://supabase.com/kb/troubleshooting/pgrst106-the-schema-must-be-one-of-the-following-error-when-querying-an-exposed-schema)를 `board_api`로 제한한 뒤 설정을 다시 불러온다.
 - 관리자 설정은 `board.sql`에서 자동으로 변경하지 않는다. 역할에 설정한 스키마 목록은 대시보드보다 우선한다. 대시보드로 관리를 넘길 때는 공개 목록이 전용 스키마 하나인지 확인하고 역할의 재정의를 해제한 뒤 다시 검증한다.
