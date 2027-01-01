@@ -15,6 +15,8 @@ export function checkBundle(dir,revision){
       if(item.isDirectory())inspect(join(root,item.name))
       else if(item.name!=='_headers'&&!/\.(html|js|css|txt|svg|png|webp|ico|woff2|wasm|xml|json|bin)$/i.test(item.name))
         throw Error('정적 파일에서 허용하지 않는 형식')
+      else if(/\.(?:js|css|html)$/i.test(item.name)&&/sourceMappingURL|sourcesContent/i.test(readFileSync(join(root,item.name),'utf8')))
+        throw Error('정적 파일의 소스 매핑 금지')
     }
   }
   inspect(dir)

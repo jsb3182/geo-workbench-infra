@@ -45,9 +45,9 @@ scripts/search-files.mjs가 파일명을 검사하고 정적 배포 루트에 �
 
 ## 배포 실패 확인과 재실행
 
-[운영 사이트](https://geo-workbench-33r.pages.dev/)와 [합성 데모](https://jsb3182.github.io/geo-workbench-web/)는 별개로 게시한다. 운영은 [웹과 API 배포](https://github.com/jsb3182/geo-workbench-infra/actions/workflows/deploy-web.yml), 합성 데모는 [웹 저장소의 Pages 작업](https://github.com/jsb3182/geo-workbench-web/actions/workflows/pages.yml)에서 확인한다. 오래된 실패가 보이면 먼저 실패한 실행의 시각과 이후 성공한 실행을 비교한다.
+[운영 사이트](https://geo-workbench-33r.pages.dev/)는 [비공개 웹의 검증된 실행판](docs/browser-release.md)을 [웹과 API 배포](https://github.com/jsb3182/geo-workbench-infra/actions/workflows/deploy-web.yml)로 게시한다. 별도 GitHub Pages 게시 작업은 비공개 전환에 따라 건너뛴다. 오래된 실패가 보이면 먼저 실패한 실행의 시각과 이후 성공한 실행을 비교한다.
 
-1. 운영 배포의 **웹 의존성 잠금 파일로 설치**, **웹 타입 검사와 공개판 빌드**, **공개판 Chrome 회귀 시험**을 따로 확인한다. 브라우저 시험은 합성 공개판에서 실행한다. 시험이 실패하면 해당 화면을 재현하고 고친 뒤 다시 검증한다.
+1. 비공개 웹에서 의존성 설치, 타입 검사와 빌드, 전체 Chrome 회귀를 확인한 다음 인프라의 실행판 복원 결과를 확인한다. 브라우저 시험은 합성 공개판에서 실행한다. 시험이 실패하면 해당 화면을 재현하고 고친 뒤 다시 검증한다.
 2. 압축 전과 내려받은 직후에 웹 커밋, 정적 파일 형식, 함수 경로와 필수 보안 헤더를 확인한다. 게시 작업은 성공한 검증 작업에서 받은 파일 ID만 내려받고 해시가 다르면 중단한다. 웹 메인이 바뀌었거나 보관 기간 3일이 지났다면 최신 메인으로 새 실행을 시작한다.
 3. 교통 자료 오류는 전송본 인증, 자료 형식, 연결 설정, 서울 DB 저장·재조회, 공개 자료 생성 중 어느 단계에서 중단됐는지 확인한다. 오류 코드만으로 원인을 확정하지 않는다. 인증서 검증이나 DB 권한 검사를 생략하지 않는다. 전송본·키·SQL 인자·접속 문자열은 로그에 출력하지 않는다.
 4. 외부 점검이 실패한 경우 이미 게시됐을 수 있다. [운영 버전](https://geo-workbench-33r.pages.dev/revision.txt)이 웹 메인과 일치하는지 확인하고 `node scripts/check-public.mjs`로 공개 접속과 보안 헤더를 다시 검사한다. 일시적인 연결 오류와 일부 서버 오류만 최대 세 번 조회한다. TLS 인증서·접근 거부·정책 오류는 즉시 실패한다. 게시 자체를 반복하기 전에 이 결과를 확인한다.
@@ -56,7 +56,7 @@ scripts/search-files.mjs가 파일명을 검사하고 정적 배포 루트에 �
 
 ## 배포 경계
 
-[공개 데모](https://geo-workbench-33r.pages.dev/)와 [GitHub Pages 예비 주소](https://jsb3182.github.io/geo-workbench-web/)는 예제 필지를 브라우저에서 처리한다. 운영 주소의 브이월드 2D·3D 지도와 단건 주소·장소명·필지·레이어 검색은 방문자 브라우저가 브이월드로 직접 요청한다. 브이월드와 연속지적도 원본 좌표를 해외 서버, 해외 GPU, 해외 프록시로 전송하지 않는다. [Render 리전](https://render.com/docs/regions)이나 Koyeb에서 국내 처리가 확인되지 않으면 실제 데이터 기능에 연결하지 않는다. [Render 무료 플랜](https://render.com/docs/free)은 15분 동안 요청이 없으면 중지될 수 있다. 무료 플랜에서 상시 가동을 보장하지 않는다.
+[운영 웹](https://geo-workbench-33r.pages.dev/)은 예제 필지를 브라우저에서 처리한다. 운영 주소의 브이월드 2D·3D 지도와 단건 주소·장소명·필지·레이어 검색은 방문자 브라우저가 브이월드로 직접 요청한다. 브이월드와 연속지적도 원본 좌표를 해외 서버, 해외 GPU, 해외 프록시로 전송하지 않는다. [Render 리전](https://render.com/docs/regions)이나 Koyeb에서 국내 처리가 확인되지 않으면 실제 데이터 기능에 연결하지 않는다. [Render 무료 플랜](https://render.com/docs/free)은 15분 동안 요청이 없으면 중지될 수 있다. 무료 플랜에서 상시 가동을 보장하지 않는다.
 
 1. [Supabase 서울 리전](https://supabase.com/docs/guides/platform/regions)에서 ap-northeast-2를 선택하고 백엔드의 `src/main/resources/db/postgis.sql`을 적용한다. 테이블의 공개 REST 접근을 차단하고 서버 전용 DB 계정을 쓴다. DB_URL, DB_USER, DB_PASSWORD, WEB_ORIGIN, VWORLD_KEY는 서버에서만 설정한다.
 2. backend의 Dockerfile로 빌드하고 SPRING_PROFILES_ACTIVE=web으로 실행한다. 실제 서비스는 국내에서 API와 추론, 프록시, 로그 저장이 모두 처리되는지 먼저 확인한다. 해외 환경에서는 가상 데이터만 사용하고 실제 키나 DB를 연결하지 않는다. 기존 호스팅 배포 훅과 별도로 [Oracle 서울 무료 후보의 배포 절차·자료 제한·미검증 항목](docs/seoul-deployment.md)을 구분한다. 운영 Java와 훅은 미연결 상태다.

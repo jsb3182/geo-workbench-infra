@@ -16,7 +16,7 @@ on:
     types: [deploy-web]
   push:
     branches: [main]
-    paths: [.github/workflows/deploy-web.yml, .github/workflows/korea-cache.yml, scripts/check-national.mjs, scripts/check-settlements.mjs, scripts/korea_terrain.py, scripts/korea_buildings.py, scripts/korea_public.py, scripts/korea_heights.py, .github/workflows/check-postgis.yml, scripts/check-web-bundle.mjs, scripts/prepare-chat-model.mjs, scripts/check-public.mjs, scripts/check-board.mjs, scripts/check-java-service.mjs, scripts/deliver-java.mjs, scripts/seoul_hook.py, scripts/configure-board.mjs, functions/board-feed.js, functions/inspection-history.js, compose.yaml]
+    paths: [.github/workflows/deploy-web.yml, .github/workflows/korea-cache.yml, scripts/check-national.mjs, scripts/check-settlements.mjs, scripts/korea_terrain.py, scripts/korea_buildings.py, scripts/korea_public.py, scripts/korea_heights.py, .github/workflows/check-postgis.yml, scripts/check-web-bundle.mjs, scripts/browser_release.py, scripts/web-release.json, tests/test_browser_release.py, tests/web-bundle.test.mjs, scripts/prepare-chat-model.mjs, scripts/check-public.mjs, scripts/check-board.mjs, scripts/check-java-service.mjs, scripts/deliver-java.mjs, scripts/seoul_hook.py, scripts/configure-board.mjs, functions/board-feed.js, functions/inspection-history.js, compose.yaml]
 permissions:
   contents: read
 concurrency:
@@ -38,16 +38,13 @@ jobs:
         with:
           persist-credentials: false
       - run: docker compose --profile tunnel config --quiet
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: jsb3182/geo-workbench-web
-          path: web
-          ref: main
-          persist-credentials: false
-      - name: 웹 원본과 공개 버전 비교
+      - name: 승인된 실행판과 운영 버전 대조
         id: web
+        env:
+          JAVA_REQUESTED: ${{ vars.API_URL != '' || vars.API_COUNTRY != '' || vars.JAVA_REGION != '' }}
         run: |
-          sha=$(git -C web rev-parse HEAD)
+          set -euo pipefail
+          sha=$(python3 -B scripts/browser_release.py revision)
           if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
             previous=$(curl -fsS --max-time 15 https://geo-workbench-33r.pages.dev/revision.txt || true)
             if [[ "$previous" == "$sha" ]]; then
@@ -55,31 +52,57 @@ jobs:
               if [[ "$month" == "$(date -u +%Y-%m)" ]]; then exit 0; fi
             fi
           fi
+          mode=browser
+          # Java 연결판은 기존 공개 원본 빌드만 지원한다. 비공개 저장소는 조회 인증이나 복제를 시도하지 않는다.
+          if [[ "$JAVA_REQUESTED" == true ]]; then
+            curl -fsS --max-time 15 https://api.github.com/repos/jsb3182/geo-workbench-web |
+              jq -e '.private == false' >/dev/null || { echo '::error::비공개 웹은 Java 연결판을 별도로 검증해야 합니다.'; exit 1; }
+            mode=source
+          fi
           echo "revision=$sha" >> "$GITHUB_OUTPUT"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.web.outputs.revision != ''
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          package-manager-cache: false
       - name: 등록 주소와 지도 설정의 접근 범위 검사
         if: steps.web.outputs.revision != ''
         run: node --test --test-reporter=dot tests/map-config.test.mjs tests/board-feed.test.mjs tests/inspection-history.test.mjs tests/check-board.test.mjs tests/configure-board.test.mjs tests/traffic.test.mjs tests/map-layers.test.mjs tests/traffic-db.test.mjs tests/database-boundaries.test.mjs tests/transfer.test.mjs tests/snapshot.test.mjs tests/tunnel.test.mjs tests/search-files.test.mjs tests/notify-search.test.mjs tests/check-public.test.mjs tests/web-bundle.test.mjs tests/chat-model.test.mjs tests/java-service.test.mjs tests/deliver-java.test.mjs
       - name: 서울 수신기 인증과 실패 복구 모의 검증
         if: steps.web.outputs.revision != ''
         run: python3 -B -m unittest discover -s tests -p test_seoul_hook.py -q
-      - name: 웹 의존성 잠금 파일로 설치
+      - name: 압축 경로와 권한·버전·해시 검증 시험
         if: steps.web.outputs.revision != ''
+        run: python3 -B -m unittest discover -s tests -p test_browser_release.py -q
+      - name: 브라우저 실행판 한 건만 받아 고정 해시 대조 후 복원
+        if: steps.web.outputs.mode == 'browser'
+        env:
+          REVISION: ${{ steps.web.outputs.revision }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download "web-$REVISION" --repo jsb3182/geo-workbench-infra --pattern web.zip --dir "$RUNNER_TEMP"
+          python3 -B scripts/browser_release.py restore "$RUNNER_TEMP/web.zip" web/dist
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.web.outputs.mode == 'source'
+        with:
+          repository: jsb3182/geo-workbench-web
+          path: web
+          ref: ${{ steps.web.outputs.revision }}
+          persist-credentials: false
+      - name: 웹 의존성 잠금 파일로 설치
+        if: steps.web.outputs.mode == 'source'
         working-directory: web
         run: npm ci --no-audit --no-fund
       - name: 웹 타입 검사와 공개판 빌드
-        if: steps.web.outputs.revision != ''
+        if: steps.web.outputs.mode == 'source'
         working-directory: web
         env:
           VITE_DEMO: "true"
         run: npm run build -- --logLevel error
       - name: 공개판 Chrome 회귀 시험
-        if: steps.web.outputs.revision != ''
+        if: steps.web.outputs.mode == 'source'
         working-directory: web
         run: |
           set -euo pipefail
@@ -89,7 +112,7 @@ jobs:
           curl -fsS --retry 5 --retry-connrefused --retry-delay 1 http://127.0.0.1:5194/ -o /dev/null
           TEST_DEMO=1 TEST_URL=http://127.0.0.1:5194/ npm test
       - name: 전체 회귀 통과 후 국내 API 연결판 빌드
-        if: steps.web.outputs.revision != '' && (vars.API_URL != '' || vars.API_COUNTRY != '' || vars.JAVA_REGION != '')
+        if: steps.web.outputs.mode == 'source'
         working-directory: web
         env:
           VITE_DEMO: "no"
@@ -159,15 +182,15 @@ jobs:
           sparse-checkout: |
             functions
             scripts
-      - name: 게시 파일 식별자와 웹 메인 최신 여부 확인
+      - name: 게시 파일 식별자와 승인한 인프라 메인·실행판 버전 대조
         env:
           ARTIFACT_ID: ${{ needs.verify.outputs.artifact_id }}
           REVISION: ${{ needs.verify.outputs.revision }}
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]] || { echo '::error::웹 파일 식별자 누락'; exit 1; }
-          latest=$(gh api repos/jsb3182/geo-workbench-web/commits/main --jq .sha)
-          [[ "$latest" == "$REVISION" ]] || { echo '::error::검증 중 웹 메인 변경 · 최신 버전으로 새 배포를 실행하세요.'; exit 1; }
+          latest=$(gh api repos/jsb3182/geo-workbench-infra/commits/main --jq .sha)
+          [[ "$latest" == "$GITHUB_SHA" && "$(python3 -B scripts/browser_release.py revision)" == "$REVISION" ]] || { echo '::error::승인 버전이 변경됐습니다. 최신 main을 재검증하세요.'; exit 1; }
       - name: 검증한 파일 한 건만 무결성 확인 후 복원
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -296,6 +319,10 @@ jobs:
           echo "전체 공개 파일 $files"
           test "$files" -le 20000
           test -z "$(find dist -type f -size +26214400c -print -quit)"
+      - name: 게시 직전 승인 버전 변경 시 중단
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api repos/jsb3182/geo-workbench-infra/commits/main --jq .sha)" = "$GITHUB_SHA"
       - name: Cloudflare Pages에 게시
         uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
         with:
